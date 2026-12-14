@@ -60,3 +60,5 @@ a{color:inherit;text-decoration:underline;text-underline-offset:2px}
  .sliders{width:200px;bottom:5px;left:auto;right:8px;transform:none;padding:4px 8px;gap:6px}.sliders label{font-size:11px;gap:3px}input[type=range]{width:65px}.credit{display:none}
 }
 @media(max-width:359px) and (orientation:portrait){.palette{padding:8px 4px}.swatch{width:26px;height:26px}.sliders{gap:8px;padding:8px}.credit{font-size:10px}}
+
+@media(orientation:portrait){#hint{top:clamp(79px,10vh,95px);font-size:13px}.credit{font-size:10px}}
