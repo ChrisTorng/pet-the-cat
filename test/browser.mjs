@@ -3,10 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const browser=await chromium.launch({headless:true});
 fs.mkdirSync('screenshots',{recursive:true});
-for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390,844,true],['landscape',844,390,true]]){
+for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390,844,true],['landscape',844,390,true],['small-mobile',320,640,true]]){
  const page=await browser.newPage({viewport:{width,height},hasTouch:touch,deviceScaleFactor:1});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:8000/');await page.locator('.coat').last().waitFor();await page.waitForTimeout(400);
  const bounds=await page.locator('canvas').boundingBox();assert.deepEqual(bounds,{x:0,y:0,width,height});assert.equal(await page.locator('.coat').count(),13);
+ const palette=await page.locator('.palette').boundingBox(), sliders=await page.locator('.sliders').boundingBox();
+ if(width>=760&&height<=width*.95){assert.ok(palette.x+palette.width<width*.25);assert.ok(sliders.x>width*.75)}else if(name==='mobile'){assert.ok(palette.y>height*.65);assert.ok(sliders.y>palette.y+palette.height)}
+ // Actual coat compositing timings, rather than the duration of the Playwright click.
+ const times=await page.evaluate(async()=>{const out=[];for(const i of [1,3,10,5,0]){const before=performance.now();document.querySelectorAll('.coat')[i].click();if(document.querySelector('canvas').dataset.renderedCoat!==String(i))throw Error('coat did not render');const elapsed=performance.now()-before;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));out.push({coat:i,handlerMs:Math.round(elapsed),paintMs:Math.round(performance.now()-before)})}return out});
+ console.log('COAT_TIMINGS '+name+' '+JSON.stringify(times));assert.ok(times.every(t=>t.handlerMs<250),JSON.stringify(times));
  await page.screenshot({path:'screenshots/'+name+'.jpg',type:'jpeg',quality:78});
  if(name==='mobile'){await page.touchscreen.tap(width*.50,height*.42);await page.waitForTimeout(150);assert.equal(await page.locator('#hint').evaluate(e=>e.classList.contains('used')),true)}
  await page.locator('canvas').focus();await page.keyboard.down('Space');await page.waitForTimeout(950);await page.keyboard.up('Space');assert.equal(await page.locator('#hint').evaluate(e=>e.classList.contains('used')),true);
