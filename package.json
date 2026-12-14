@@ -1,0 +1,8 @@
+{
+  "name": "pet-the-cat",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
