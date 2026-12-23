@@ -20,3 +20,7 @@ GitHub Pages 使用 GitHub Actions；若尚未啟用，請在 Settings → Pages
 
 ## 目前限制
 此版本為獨立的 2D 程序繪圖版本，而非原站的畫面或物理效果逐像素複製；尚不包含馬匹模式。裝置與瀏覽器的全螢幕及音訊支援依平台而異。
+
+## License
+
+The original software and documentation authored for this repository are licensed under the [MIT License](LICENSE). Third-party code, dependencies, models, datasets, taxonomic data, images, media, tutorial materials, and other content retain their own licenses and are not relicensed by this notice. User content, private records, credentials and personal data are not included in this license grant.
