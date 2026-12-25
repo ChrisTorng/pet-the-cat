@@ -15,7 +15,14 @@ jobs:
           node-version: 22
       - run: npm test && node --check app.js
       - run: npm install --no-save --no-package-lock playwright
-      - run: npx playwright install --with-deps chromium
+      - name: Select installed Chrome or install Chromium
+        run: |
+          if command -v google-chrome >/dev/null; then
+            google-chrome --version
+            echo "CAT_BROWSER=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps chromium
+          fi
       - run: |
           python -m http.server 8000 &
           node test/browser.mjs
@@ -24,3 +31,4 @@ jobs:
         with:
           name: browser-screenshots
           path: screenshots/
+          retention-days: 1
