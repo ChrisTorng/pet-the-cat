@@ -26,23 +26,23 @@ const spine=x=>303+8*sin((x-100)*.011)-9*bell((x-200)/94)
 const rgb=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16))
 const cream=rgb('#fff1da'),ink=rgb('#231f22'),russet=rgb('#d67c32')
 // Each visible fibre inherits the colour of its root. Cache the fibre field across coats.
-function field(tail,long){
+function field(tail){
  const w=tail?380:760,h=tail?112:340,cy=tail?56:170
  const b=surface(w*2,h*2),c=b.getContext('2d'),pixels=c.createImageData(b.width,b.height)
- const roots=new Uint32Array(b.width*b.height),N=w*h*2+1
+ const shortRoots=new Uint32Array(b.width*b.height),longRoots=new Uint32Array(shortRoots.length),N=w*h*2+1
  const light=new Float32Array(N),stripe=new Float32Array(N),patch=new Float32Array(N),edge=new Float32Array(N),point=new Float32Array(N),white=new Float32Array(N)
  const r=seeded(138)
  let count=0
  for(let col=0;col<(tail?336:634);col++){
   const x=(tail?8:99)+col,y0=tail?cy:spine(x)-133
-  const rad=tail?(long?39:33)*(1-.21*x/340)*sqrt(Math.max(0,1-(Math.max(0,x-319)/25)**2)):radius(x)
+  const rad=tail?34*(1-.21*x/340)*sqrt(Math.max(0,1-(Math.max(0,x-319)/25)**2)):radius(x)
   for(let v=-rad;v<rad;v+=.5){
    const y=y0+v,u=v/rad,f=Math.abs(u),head=tail?0:bell((x-181)/85),i=++count
    const ripple=sin(x*.11+y*.13)+.6*sin(x*.25-y*.08)+.3*sin(x*.5+y*.39)
    const wave=sin(x*.04+y*.07)+sin(x*.07-y*.04)
    const theta=tail?.23*u:atan2(v,x-128)*head+u*(.33+.22*cos((x-340)*.025))-.10*cos(x*.021)
    const angle=theta+.081*ripple+.06*wave+(r()-.5)*.48
-   const length=(long?15:7)*(1+r())*(1-head*.42)
+   const length=7*(1+r())*(1-head*.42)
    const t=tail?x*.145+u*.6:(x+9*sin(x*.03+f*2)+24*f*f+3*wave)*.123
    const bands=tail?sin(t):lerp(sin(t)+.33*sin(t*2.2)+.23*sin(x*.23+v*.08),cos(v/(.65+.004*(x-100))*.31+.53*wave+.23*ripple),head)
    stripe[i]=clamp(.49*bands+.32+.12*ripple+.26*bell(v/19),0,1)
@@ -53,17 +53,20 @@ function field(tail,long){
    light[i]=.96-.245*f**3-.10*u+.035*wave+.028*ripple+.20*bell((u+.4+.13*sin(x*.044))/.27)
     -.14*bell((x-274+v*.15)/23)-.10*bell((x-501-35*u*u)/29)+(r()-.5)*.35+r()**6*.14
    const dx=cos(angle),dy=sin(angle),X=x*2+r()*2,Y=y*2+r()
-   for(let k=0;k<length*2;k++){
+   for(let k=0;k<length*4;k++){
     const n=Math.round(Y+k*dy)*b.width+Math.round(X+k*dx)
-    if(k<length*.6||!roots[n])roots[n]=i
-    if(k<length*.6)roots[n+b.width]=i
+    if(k<length*2&&(k<length*.6||!shortRoots[n]))shortRoots[n]=i
+    if(k<length*1.5||!longRoots[n])longRoots[n]=i
+    if(k<length*.6)shortRoots[n+b.width]=i
+    if(k<length*1.5)longRoots[n+b.width]=i
    }
   }
  }
- for(let n=b.width;n<roots.length-b.width;n++)if(!roots[n]&&roots[n-2]&&roots[n+2])roots[n]=roots[n-2]
+ for(const roots of [shortRoots,longRoots])for(let n=b.width;n<roots.length-b.width;n++)if(!roots[n]&&roots[n-2]&&roots[n+2])roots[n]=roots[n-2]
  const colors=new Uint32Array(count+1),out=new Uint32Array(pixels.data.buffer)
  return id=>{
   const [,base,,dark,type]=coats[id],a=id===0?rgb('#ed9d4c'):rgb(base),d=id===0?rgb('#953b0c'):rgb(dark)
+  const long=type==='long',roots=long?longRoots:shortRoots
   for(let i=1;i<=count;i++){
    let A=a,B=d,t=0,m=0
    if(type==='tabby'||long&&id!==10){t=stripe[i]*(long?.72:1);m=clamp((edge[i]-.82)*.7,0,.53)}
@@ -78,13 +81,10 @@ function field(tail,long){
   c.putImageData(pixels,0,0);return b
  }
 }
-const fields=new Map()
+const back=field(false),tailCoat=field(true)
 let body,brush
 function rebuild(){
- const long=coats[settings.coat][4]==='long'
- if(!fields.has(long))fields.set(long,[field(false,long),field(true,long)])
- const [back,tail]=fields.get(long)
- body=back(settings.coat);brush=tail(settings.coat)
+ body=back(settings.coat);brush=tailCoat(settings.coat)
  canvas.dataset.renderedCoat=settings.coat
 }
 rebuild()

@@ -31,7 +31,18 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  const times=await page.evaluate(async()=>{const out=[];for(const i of [1,3,10,5,0]){const before=performance.now();document.querySelectorAll('.coat')[i].click();if(document.querySelector('canvas').dataset.renderedCoat!==String(i))throw Error('coat did not render');const elapsed=performance.now()-before;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));out.push({coat:i,handlerMs:Math.round(elapsed),paintMs:Math.round(performance.now()-before)})}return out});
  console.log('COAT_TIMINGS '+name+' '+JSON.stringify(times));assert.ok(times.every(t=>t.handlerMs<250),JSON.stringify(times));
  await page.screenshot({path:'screenshots/'+name+'.jpg',type:'jpeg',quality:78});
- if(name==='mobile'){await page.touchscreen.tap(width*.50,height*.42);await page.waitForTimeout(150);assert.equal(await page.locator('#hint').evaluate(e=>e.classList.contains('used')),true)}
+ if(name==='mobile'){
+  const session=await page.context().newCDPSession(page)
+  const touch=(type,x,y)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:x?[{x,y,force:.6}]:[]})
+  const {ox,oy,scale}=await page.evaluate(()=>readCat())
+  await touch('touchStart',ox,oy-330*scale)
+  assert.equal(await page.evaluate(()=>readCat().region),'head')
+  await touch('touchMove',ox,oy)
+  await page.waitForFunction(()=>readCat().region==='back'&&readCat().depth>.55)
+  await touch('touchEnd')
+  await page.waitForFunction(()=>!readCat().region&&readCat().depth<.1)
+  assert.equal(await page.locator('#hint').evaluate(e=>e.classList.contains('used')),true)
+ }
  await page.locator('canvas').focus();await page.keyboard.down('Space');await page.waitForTimeout(950);await page.keyboard.up('Space');assert.equal(await page.locator('#hint').evaluate(e=>e.classList.contains('used')),true);
  if(name==='desktop'){await page.keyboard.down('Space');await page.waitForTimeout(700);await page.screenshot({path:'screenshots/petting.jpg',type:'jpeg',quality:78});await page.keyboard.up('Space');}
  await page.locator('#night').click();await page.locator('.coat').nth(5).click();await page.waitForTimeout(300);assert.equal(await page.locator('.coat').nth(5).getAttribute('aria-pressed'),'true');assert.equal(await page.locator('body').evaluate(e=>e.classList.contains('night')),true);
