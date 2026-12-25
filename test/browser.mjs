@@ -5,10 +5,28 @@ const browser=await chromium.launch({headless:true});
 fs.mkdirSync('screenshots',{recursive:true});
 for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390,844,true],['landscape',844,390,true],['small-mobile',320,640,true]]){
  const page=await browser.newPage({viewport:{width,height},hasTouch:touch,deviceScaleFactor:1});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/app.js*',async route=>{
+  const response=await route.fetch()
+  await route.fulfill({response,body:await response.text()+'\nwindow.readCat=()=>({region,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle})'})
+ })
  await page.goto('http://127.0.0.1:8000/');await page.locator('.coat').last().waitFor();await page.waitForTimeout(400);
  const bounds=await page.locator('canvas').boundingBox();assert.deepEqual(bounds,{x:0,y:0,width,height});assert.equal(await page.locator('.coat').count(),13);
  const palette=await page.locator('.palette').boundingBox(), sliders=await page.locator('.sliders').boundingBox();
  if(width>=760&&height<=width*.95){assert.ok(palette.x+palette.width<width*.25);assert.ok(sliders.x>width*.75)}else if(name==='mobile'){assert.ok(palette.y>height*.65);assert.ok(sliders.y>palette.y+palette.height)}
+ if(name==='desktop'){
+  const {ox,oy,scale}=await page.evaluate(()=>readCat())
+  const move=(x,y)=>page.mouse.move(ox+(x-523)*scale,oy+(y-313)*scale)
+  await move(510,300);await page.mouse.down();await page.waitForTimeout(750)
+  assert.equal(await page.evaluate(()=>readCat().region),'back')
+  assert.ok(await page.evaluate(()=>readCat().depth>.55))
+  await page.mouse.up();await page.waitForTimeout(500)
+  assert.ok(await page.evaluate(()=>readCat().depth<.1))
+  const tail=await page.evaluate(()=>readCat().tail)
+  await move(tail.x,tail.y);await page.mouse.down();await move(962,310);await page.waitForTimeout(470)
+  assert.ok(await page.evaluate(()=>readCat().bend>.7))
+  await move(615,300);assert.equal(await page.evaluate(()=>readCat().region),'back')
+  await page.mouse.up();await page.waitForTimeout(500)
+ }
  // Actual coat compositing timings, rather than the duration of the Playwright click.
  const times=await page.evaluate(async()=>{const out=[];for(const i of [1,3,10,5,0]){const before=performance.now();document.querySelectorAll('.coat')[i].click();if(document.querySelector('canvas').dataset.renderedCoat!==String(i))throw Error('coat did not render');const elapsed=performance.now()-before;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));out.push({coat:i,handlerMs:Math.round(elapsed),paintMs:Math.round(performance.now()-before)})}return out});
  console.log('COAT_TIMINGS '+name+' '+JSON.stringify(times));assert.ok(times.every(t=>t.handlerMs<250),JSON.stringify(times));
