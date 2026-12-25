@@ -49,4 +49,4 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  await page.screenshot({path:'screenshots/'+name+'-night.jpg',type:'jpeg',quality:78});assert.deepEqual(errors,[]);await page.close();console.log(name+' passed');
 }
 await browser.close();
-for(const name of ['desktop','mobile','small-mobile','landscape','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
+for(const name of ['mobile','petting','small-mobile','landscape','desktop','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}

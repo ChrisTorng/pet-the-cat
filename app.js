@@ -41,31 +41,31 @@ function field(tail){
    const ripple=sin(x*.11+y*.13)+.6*sin(x*.25-y*.08)+.3*sin(x*.5+y*.39)
    const wave=sin(x*.04+y*.07)+sin(x*.07-y*.04)
    const theta=tail?.23*u:atan2(v,x-128)*head+u*(.33+.22*cos((x-340)*.025))-.10*cos(x*.021)
-   const angle=theta+.081*ripple+.06*wave+(r()-.5)*.48
+   const angle=theta+.081*ripple+.06*wave+(r()-.5)*.32
    const length=7*(1+r())*(1-head*.42)
    const t=tail?x*.145+u*.6:(x+9*sin(x*.03+f*2)+24*f*f+3*wave)*.123
-   const bands=tail?sin(t):lerp(sin(t)+.33*sin(t*2.2)+.23*sin(x*.23+v*.08),cos(v/(.65+.004*(x-100))*.31+.53*wave+.23*ripple),head)
-   stripe[i]=clamp(.49*bands+.32+.12*ripple+.26*bell(v/19),0,1)
+   const bands=tail?sin(t):lerp(sin(t)+.43*sin(t*2.2)+.23*sin(x*.23+v*.08),cos(v/(.65+.004*(x-100))*.25+.75*wave+.23*ripple),head)
+   stripe[i]=clamp(.39*bands+.32+.12*ripple+.26*bell(v/19),0,1)
    patch[i]=sin(x*.031+y*.023)+cos(y*.052-x*.008)+.45*sin(y*.054+x*.075)+ripple*.15
    white[i]=clamp(2*(sin(x*.019-y*.019)+cos(y*.031)+.18*ripple),0,1)
    point[i]=tail?1:clamp(head*.96+.35*bell((x-682)/96)+.06*wave,0,1)
    edge[i]=tail?0:f+.13*sin(x*.026)+.035*ripple
-   light[i]=.96-.245*f**3-.10*u+.035*wave+.028*ripple+.20*bell((u+.4+.13*sin(x*.044))/.27)
-    -.14*bell((x-274+v*.15)/23)-.10*bell((x-501-35*u*u)/29)+(r()-.5)*.35+r()**6*.14
+   light[i]=.96-.245*f**3-.10*u+.023*wave+.028*ripple+.145*bell((u+.4+.13*sin(x*.044))/.27)
+    -.09*bell((x-274+v*.15)/23)-.065*bell((x-501-35*u*u)/29)+(r()-.5)*.32+r()**6*.12
    const dx=cos(angle),dy=sin(angle),X=x*2+r()*2,Y=y*2+r()
    for(let k=0;k<length*4;k++){
     const n=Math.round(Y+k*dy)*b.width+Math.round(X+k*dx)
-    if(k<length*2&&(k<length*.6||!shortRoots[n]))shortRoots[n]=i
-    if(k<length*1.5||!longRoots[n])longRoots[n]=i
-    if(k<length*.6)shortRoots[n+b.width]=i
-    if(k<length*1.5)longRoots[n+b.width]=i
+    if(k<length*2&&(k<length*1.8||!shortRoots[n]))shortRoots[n]=i
+    if(k<length*3.6||!longRoots[n])longRoots[n]=i
+    if(k<length*1.6)shortRoots[n+b.width]=i
+    if(k<length*3.2)longRoots[n+b.width]=i
    }
   }
  }
  for(const roots of [shortRoots,longRoots])for(let n=b.width;n<roots.length-b.width;n++)if(!roots[n]&&roots[n-2]&&roots[n+2])roots[n]=roots[n-2]
  const colors=new Uint32Array(count+1),out=new Uint32Array(pixels.data.buffer)
  return id=>{
-  const [,base,,dark,type]=coats[id],a=id===0?rgb('#ed9d4c'):rgb(base),d=id===0?rgb('#953b0c'):rgb(dark)
+  const [,base,,dark,type]=coats[id],a=id===0?rgb('#dc914b'):rgb(base),d=id===0?rgb('#a55420'):rgb(dark)
   const long=type==='long',roots=long?longRoots:shortRoots
   for(let i=1;i<=count;i++){
    let A=a,B=d,t=0,m=0
@@ -78,7 +78,23 @@ function field(tail){
    colors[i]=packed
   }
   for(let n=0;n<roots.length;n++)out[n]=colors[roots[n]]
-  c.putImageData(pixels,0,0);return b
+  c.putImageData(pixels,0,0)
+  // Fine guard hairs follow the local coat, including the whorl behind the ears.
+  const noise=seeded(431)
+  c.save();c.scale(2,2);c.lineCap='round'
+  for(let group=0;group<6;group++){
+   c.beginPath();c.lineWidth=.35+.1*(group%3)
+   c.strokeStyle=group<3?'#fff2cf32':'#160c082c'
+   for(let j=0;j<(tail?900:4400);j++){
+    const x=tail?16+noise()*305:105+noise()*624
+    const u=noise()*2-1,y=(tail?56:spine(x)-133)+u*(tail?30-x*.02:radius(x))
+    const a=(tail?.18*u:atan2(y-170,x-130)*bell((x-181)/85)+u*(.35+.22*cos((x-340)*.025))-.10*cos(x*.021))+.12*sin(y*.16+x*.09)+(noise()-.5)*.32
+    const L=(long?15:7)*(1+noise()),dx=L*cos(a),dy=L*sin(a)
+    c.moveTo(x,y);c.quadraticCurveTo(x+.55*dx,y+.4*dy-1,x+dx,y+dy)
+   }
+   c.stroke()
+  }
+  c.restore();return b
  }
 }
 const back=field(false),tailCoat=field(true)
@@ -182,37 +198,42 @@ function ear(sign,t,tilt){
  ctx.save();ctx.translate(193,302+sign*63+tilt*45);ctx.scale(1,sign)
  ctx.rotate(.15+tilt*2+.16*bell((sin(.9*t+sign)-.97)*46))
  const [,base,light,dark]=coats[settings.coat]
- const path='M-42 -16 Q-75 39 -63 60 Q-54 73 10 22 Q35 -3 8 -20 Q-18 -39 -42 -16'
+ const path='M-42 -16 Q-75 39 -63 60 Q-54 73 10 22 Q19 9 16 3 Q-13 3 -42 -16'
  spot(ctx,-12,-2,69,50,'#30191390')
  fill(ctx,path,gradient(ctx,-48,52,-3,-14,dark,base,dark))
  fill(ctx,'M-41 -7 Q-68 43 -58 54 Q-48 59 -2 15 Q-29 24 -41 -7',gradient(ctx,-58,52,-23,5,'#e59a7a99','#904946b0','#3f201ccd'))
  const r=seeded(2)
- for(let i=0;i<300;i++){
-  const a=r()*PI*2,R=sqrt(r()),X=-13+R*39*cos(a),Y=R*24*sin(a)
-  line(ctx,'M'+X+' '+Y+'l'+(7+r()*16)+' '+(-3+r()*9),r()<.5?light+'60':dark+'80',.7)
+ for(let i=0;i<500;i++){
+  const a=r()*PI*2,R=sqrt(r()),X=-13+R*38*cos(a),Y=R*22*sin(a)+8
+  line(ctx,'M'+X+' '+Y+'l'+(7+r()*16)+' '+(-3+r()*9),r()<.5?light+'3c':dark+'49',.7)
  }
  ctx.restore()
 }
 function drawHand(X,Y,alpha,depth){
  const c=ctx;c.save();c.translate(X,Y);c.rotate(-angle);c.globalAlpha=alpha
- c.scale(.91,.91);c.rotate(-.34+clamp((X-510)/1800,-.19,.2))
+ c.scale(1.02,1.02);c.rotate(-.34+clamp((X-510)/1800,-.19,.2))
  c.translate(0,34)
  spot(c,4,27,89,126,'#38191170')
  const skin=gradient(c,-59,0,56,0,'#b67555','#e5a986','#f5c7a6','#eab597','#bf8062')
- fill(c,'M-29 86 Q-53 57 -52 -2 Q-52 -24 -22 -27 L36 -15 Q59 -8 45 57 L42 93 Q47 133 65 230 L-31 230 Q-20 110 -29 86',skin)
- for(const [X,Y,len,w,a] of [[-38,-4,70,10,-.18],[-13,-10,79,10,-.05],[12,-6,71,9,.08],[35,3,55,8,.22],[-35,53,70,12,-.72]]){
+ fill(c,'M-29 86 Q-53 57 -52 -2 Q-52 -24 -22 -27 L36 -15 Q59 -8 45 57 L42 93 Q47 133 50 175 L-31 175 Q-20 110 -29 86',skin)
+ for(const [X,Y,len,w,a] of [[-37,-4,62,11,-.21],[-12,-10,70,11,-.06],[12,-6,63,10,.06],[34,3,49,9,.18],[-34,48,62,12,-.9]]){
   c.save();c.translate(X,Y);c.rotate(a*(1.13-depth*.38))
-  const L=len-5*depth
+  const L=len-8*depth
   spot(c,5,-L*.5,w*1.8,L*.73,'#3d1d1680')
-  line(c,'M0 8 Q-3 -30 0 '+(-L),gradient(c,-w,0,w,0,'#c4876a','#f4c6a4','#edb795','#bd8063'),w*2)
+  const curl=3+depth*7
+  const digit=gradient(c,-w-4,0,w,0,'#c4876a','#f4c6a4','#edb795','#bd8063')
+  line(c,'M0 4 Q3 '+(-L*.57)+' '+(-curl)+' '+(-L),digit,w*1.85)
+  spot(c,-1,4,w*1.4,22,'#efba96ec')
+  line(c,'M-6 '+(-L*.53)+' q5 2 11 -1','#a1684e49',.9)
+  c.translate(-curl,0)
   spot(c,-1,-L*.46,w,10,'#b96f5450')
   line(c,'M0 '+(-L+5)+'l0 -6','#f6d2bfce',w*1.26)
   line(c,'M-4 '+(-L-4)+'q4 -2 8 0','#fff2e5bf',1.5)
   c.restore()
  }
- spot(c,-4,24,60,65,'#f4c09eff')
+ spot(c,-4,19,60,63,'#f4c09eff')
  for(let i=-1;i<3;i++)spot(c,i*19-8,28,7,48,'#ffdfbb7c',i*.18)
- fill(c,'M-42 137 Q4 118 57 132 L162 2550 H-80Z',gradient(c,-43,0,70,0,'#46545a','#869797','#aebcb8','#637574','#405258'))
+ fill(c,'M-42 137 Q4 118 57 132 Q80 237 112 456 L272 2550 H-180 L-52 380Z',gradient(c,-43,0,70,0,'#637479','#819293','#9baaa6','#7d9091','#637479'))
  line(c,'M-39 138 Q4 121 55 133','#c3cfca',5)
  line(c,'M-39 156 Q-3 138 56 150','#34474680',3)
  c.restore()
@@ -238,12 +259,12 @@ function frame(now){
  ctx.scale(scale*settings.size,scale*settings.size);ctx.translate(-523,-313)
  drawTail(t,dt)
  ctx.save();ctx.translate(0,303);ctx.scale(1,settings.build);ctx.translate(0,-303)
- spot(ctx,435,337,402,169,'#482b1be0')
- for(let i=140;i<710;i+=35)spot(ctx,i,spine(i)+radius(i)*.75+18,98,65,'#42221364')
+ spot(ctx,435,328,402,169,'#482b1be0')
+ for(let i=140;i<710;i+=35)spot(ctx,i,spine(i)+radius(i)*.75+10,94,59,'#42221364')
  const X=hand.x,Y=(hand.y-303)/settings.build+303
  for(let i=70;i<760;i+=5){
   const breath=sin(t*1.93)*.015*bell((i-372)/109)
-  const p=depth*bell((i-X)/61)*(i<280?.045:.103)
+  const p=depth*bell((i-X)/61)*(i<280?.036:.082)
   const s=1+breath-p
   ctx.drawImage(body,i*2,0,10,680,i,303-170*s+tilt*54*bell((i-180)/88),5.7,340*s)
  }
@@ -253,14 +274,14 @@ function frame(now){
  }
  traces=traces.filter(q=>now-q.t<1050)
  for(const q of traces){
-  const r=seeded(12),a=(1-(now-q.t)/1050)
-  ctx.globalAlpha=a*.30
-  const dx=cos(q.dir)*16,dy=sin(q.dir)*16
+  const r=seeded(1+Math.floor(q.t*41)),a=(1-(now-q.t)/1050)
+  ctx.globalAlpha=a*.16
+  const dx=cos(q.dir)*10,dy=sin(q.dir)*10
   for(let j=0;j<45;j++){
    const xx=q.x+r()*70-35,yy=(q.y-303)/settings.build+303+r()*72-36
    if(Math.abs(yy-spine(xx))>radius(xx)-12)continue
    ctx.strokeStyle=j%2?'#fff4d9':'#311c16';ctx.lineWidth=.74;ctx.beginPath();ctx.moveTo(xx,yy)
-   ctx.lineTo(xx+dx*a+10*(1-a),yy+dy*a+r()*5-2.5);ctx.stroke()
+   ctx.quadraticCurveTo(xx+dx*.4,yy+dy*.35-1,xx+dx*a+10*(1-a),yy+dy*a+r()*7-3.5);ctx.stroke()
   }
  }
  ctx.globalAlpha=clamp(depth,0,1)
