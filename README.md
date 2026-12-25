@@ -1,5 +1,7 @@
 # 摸貓模擬器
 
+![Project preview](docs/project-preview.webp)
+
 [線上摸貓](https://christorng.idv.tw/pet-the-cat/)
 
 以 Canvas 2D 程序生成貓咪、毛髮與布料。滑鼠或觸控撫摸，空白鍵摸背、T 摸尾巴；支援毛色、大小、胖瘦、夜間模式、呼嚕聲與全螢幕。設定存於本機，不需帳號或伺服器。
