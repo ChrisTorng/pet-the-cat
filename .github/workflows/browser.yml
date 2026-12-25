@@ -17,9 +17,7 @@ jobs:
       - name: Provide Traditional Chinese glyphs for browser captures
         run: |
           npm install --no-save --no-package-lock playwright @fontsource/noto-sans-tc @fontsource/noto-sans-symbols-2
-          mkdir -p "$HOME/.local/share/fonts"
-          cp node_modules/@fontsource/*/files/*-400-normal.woff2 "$HOME/.local/share/fonts/"
-          fc-cache -f "$HOME/.local/share/fonts/"
+          echo "CAT_TEST_FONTS=1" >> "$GITHUB_ENV"
       - name: Select installed Chrome or install Chromium
         run: |
           if command -v google-chrome >/dev/null; then

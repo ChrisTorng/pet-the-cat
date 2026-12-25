@@ -9,7 +9,12 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   const response=await route.fetch()
   await route.fulfill({response,body:await response.text()+'\nwindow.readCat=()=>({region,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle})'})
  })
- await page.goto('http://127.0.0.1:8000/');await page.locator('.coat').last().waitFor();await page.waitForTimeout(400);
+ await page.goto('http://127.0.0.1:8000/');await page.locator('.coat').last().waitFor();if(process.env.CAT_TEST_FONTS){
+  for(const font of ['noto-sans-tc','noto-sans-symbols-2'])await page.addStyleTag({url:'/node_modules/@fontsource/'+font+'/400.css'})
+  await page.addStyleTag({content:'body{font-family:system-ui,"Noto Sans TC","Noto Sans Symbols 2",sans-serif}'})
+  await page.evaluate(async()=>{await document.fonts.load('400 16px "Noto Sans TC"',document.body.innerText);await document.fonts.ready})
+ }
+ await page.waitForTimeout(400);
  const bounds=await page.locator('canvas').boundingBox();assert.deepEqual(bounds,{x:0,y:0,width,height});assert.equal(await page.locator('.coat').count(),13);
  const palette=await page.locator('.palette').boundingBox(), sliders=await page.locator('.sliders').boundingBox();
  if(width>=760&&height<=width*.95){assert.ok(palette.x+palette.width<width*.25);assert.ok(sliders.x>width*.75)}else if(name==='mobile'){assert.ok(palette.y>height*.65);assert.ok(sliders.y>palette.y+palette.height)}
