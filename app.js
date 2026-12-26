@@ -245,6 +245,7 @@ function hit(X,Y){
 function target(X,Y,down,pen=.5,part=null){
  const dist=hypot(X-x,Y-y),now=performance.now()
  const z=part||hit(X,Y)
+ if(region===z&&z==="tail"&&dist>.4)swish=Math.min(1,swish+dist*.018)
  pressure=deep?1.12:!down?.37:touch?.62:clamp(.69+pen*.31,.7,1)
  if(z){
   if(!notice)$('hint').classList.add('used')
@@ -303,7 +304,7 @@ function spread(j,t,tilt){
  return clamp(.43+.11*sin(t*1.65)+3*tilt+.16*mood+fan[j>0?1:0]-.32*stress,0,1)
 }
 function feeler(X,Y){
- const reach=clamp(10/(scale*settings.size),8,23)
+ const reach=clamp(15/(scale*settings.size),14,26)
  return whiskers.find(w=>hypot(w.X-X,w.Y-Y)<reach)
 }
 function nearTail(X,Y){
@@ -348,7 +349,8 @@ function point(e,start=false){
  if(id!==null&&id!==e.pointerId)return
  if(drag){turn(e);return}
  let [X,Y]=coords(e),part
- const w=feeler(X,Y),p=orbit?pick(X,Y):null
+ const keep=feature==='whisker'&&hypot(X-lastU,Y-lastV)<52&&hypot(X-whiskerX,Y-whiskerY)<151
+ const w=keep?{j:side}:feeler(X,Y),p=orbit?pick(X,Y):null
  const edge=start&&!w&&(!orbit||project)?nearTail(X,Y):null
  if(orbit)direct3D=[X,Y]
  if(tailGrab||edge||start&&p?.part==='tail'){
@@ -373,7 +375,7 @@ function point(e,start=false){
   if(feature==='whisker'&&j===side&&!start){
    const brush=(U-lastU)*(orbit?cos(yaw):1)-(V-lastV)*j*.65
    fan[idx]=clamp(fan[idx]-brush*.039,-1.05,.88)
-  }else fan[idx]=.35
+  }else{fan[idx]=.25;whiskerX=U;whiskerY=V}
   lastU=U;lastV=V
  }
  feature=next;side=j
@@ -381,7 +383,7 @@ function point(e,start=false){
  if(orbit&&!part){region=null;return}
  target(X,Y,id!==null,e.pressure,part)
 }
-let lastU=0,lastV=0
+let lastU=0,lastV=0,whiskerX=0,whiskerY=0
 function begin(e){
  if(id!==null)return false
  id=e.pointerId;touch=e.pointerType==='touch';holdStart=performance.now()
@@ -763,7 +765,7 @@ function frame(now){
  ctx.restore()
  }
  if(hand.alpha>.01){
-  const [hx,hy]=orbit?(direct3D&&!key&&!fromPad?direct3D:projectHand):[hand.x,hand.y]
+  const [hx,hy]=feature==='whisker'?[lastU,lastV]:orbit?(direct3D&&!key&&!fromPad?direct3D:projectHand):[hand.x,hand.y]
   drawHand(hx,hy+depth*5,hand.alpha,depth)
  }
  if(settings.night){

@@ -7,7 +7,7 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  const page=await browser.newPage({viewport:{width,height},hasTouch:touch,deviceScaleFactor:1});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/app.js*',async route=>{
   const response=await route.fetch()
-  await route.fulfill({response,body:await response.text()+'\nwindow.readCat=()=>({region,pitch,feature,closed,whiskers,flick,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle,expanded,orbit,deep,yaw,fromPad,root:tail[0],segments:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),tip:tail[53],groom:groom.size,upper,lower,left,right,head:lean.x,sample:orbit&&project?project(185,303,210):null})'})
+  await route.fulfill({response,body:await response.text()+'\nwindow.readCat=()=>({region,pitch,feature,closed,fan,whiskers,flick,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle,expanded,orbit,deep,yaw,fromPad,root:tail[0],segments:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),tip:tail[53],groom:groom.size,upper,lower,left,right,head:lean.x,sample:orbit&&project?project(185,303,210):null})'})
  })
  await page.goto('http://127.0.0.1:8000/');await page.locator('.coat').last().waitFor();if(process.env.CAT_TEST_FONTS){
   for(const font of ['noto-sans-tc','noto-sans-symbols-2'])await page.addStyleTag({url:'/node_modules/@fontsource/'+font+'/400.css'})
@@ -43,6 +43,10 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   const w=(await scene()).whiskers.at(-1)
   await move(w.X,w.Y);await page.mouse.down()
   assert.equal((await scene()).feature,'whisker')
+  await move(w.X+34,w.Y)
+  assert.ok((await scene()).fan[1]<0)
+  await move(w.X-8,w.Y)
+  assert.ok((await scene()).fan[1]>0)
   await page.mouse.up()
   await move(510,300);await page.mouse.down();await page.waitForTimeout(750)
   assert.equal(await page.evaluate(()=>readCat().region),'back')
