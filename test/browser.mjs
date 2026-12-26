@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const browser=await chromium.launch({headless:true,executablePath:process.env.CAT_BROWSER});
 fs.mkdirSync('screenshots',{recursive:true});
-for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390,844,true],['landscape',844,390,true],['small-mobile',320,640,true]]){
+for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390,844,true],['landscape',844,390,true],['small-mobile',320,640,true],['compact',355,579,true]]){
  const page=await browser.newPage({viewport:{width,height},hasTouch:touch,deviceScaleFactor:1});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/app.js*',async route=>{
   const response=await route.fetch()
-  await route.fulfill({response,body:await response.text()+'\nwindow.readCat=()=>({region,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle})'})
+  await route.fulfill({response,body:await response.text()+'\nwindow.readCat=()=>({region,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle,expanded,orbit,deep,yaw,fromPad,tucked,tip:tail[53],groom:groom.size,upper,lower,left,right,head:lean.x})'})
  })
  await page.goto('http://127.0.0.1:8000/');await page.locator('.coat').last().waitFor();if(process.env.CAT_TEST_FONTS){
   for(const font of ['noto-sans-tc','noto-sans-symbols-2'])await page.addStyleTag({url:'/node_modules/@fontsource/'+font+'/400.css'})
@@ -16,8 +16,24 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  }
  await page.waitForTimeout(400);
  const bounds=await page.locator('canvas').boundingBox();assert.deepEqual(bounds,{x:0,y:0,width,height});assert.equal(await page.locator('.coat').count(),13);
- const palette=await page.locator('.palette').boundingBox(), sliders=await page.locator('.sliders').boundingBox();
- if(width>=760&&height<=width*.95){assert.ok(palette.x+palette.width<width*.25);assert.ok(sliders.x>width*.75)}else if(name==='mobile'){assert.ok(palette.y>height*.65);assert.ok(sliders.y>palette.y+palette.height)}
+ const scene=()=>page.evaluate(()=>readCat())
+ const checkLayout=async()=>{
+  const s=await scene()
+  const len=s.angle?s.lower-s.upper:s.right-s.left
+  assert.ok(s.scale*950<=len+2,JSON.stringify(s))
+  if(s.expanded)assert.ok((await page.locator('#panel').boundingBox()).y>=s.lower-2)
+ }
+ await checkLayout()
+ await page.waitForFunction(()=>!readCat().expanded)
+ await checkLayout()
+ if(name==='compact'){
+  await page.locator('#menu').click()
+  await page.locator('#size').press('End')
+  await page.screenshot({path:'screenshots/panel.jpg'})
+  await page.locator('#size').press('Home')
+  await page.locator('#size').evaluate(e=>{e.value=1;e.dispatchEvent(new Event('input'))})
+  await page.locator('#menu').click()
+ }
  if(name==='desktop'){
   const {ox,oy,scale}=await page.evaluate(()=>readCat())
   const move=(x,y)=>page.mouse.move(ox+(x-523)*scale,oy+(y-313)*scale)
@@ -50,8 +66,31 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  }
  await page.locator('canvas').focus();await page.keyboard.down('Space');await page.waitForTimeout(950);await page.keyboard.up('Space');assert.equal(await page.locator('#hint').evaluate(e=>e.classList.contains('used')),true);
  if(name==='desktop'){await page.keyboard.down('Space');await page.waitForTimeout(700);await page.screenshot({path:'screenshots/petting.jpg',type:'jpeg',quality:78});await page.keyboard.up('Space');}
+ if(name==='mobile'||name==='compact'){
+  const b=await page.locator('#pad').boundingBox()
+  await page.locator('#force').click()
+  await page.mouse.move(b.x+20,b.y+20);await page.mouse.down()
+  await page.waitForFunction(()=>readCat().head>.05)
+  await page.mouse.move(b.x+20,b.y+b.height*.48,{steps:8})
+  await page.waitForFunction(()=>readCat().fromPad&&readCat().depth>1&&readCat().groom>0)
+  await page.screenshot({path:'screenshots/side-'+name+'.jpg',quality:80})
+  await page.mouse.up();await page.locator('#force').click()
+ }
+ if(name==='desktop'){
+  await page.locator('#curl').click()
+  await page.waitForFunction(()=>readCat().tucked&&readCat().tip.x<595)
+  await page.locator('#curl').click()
+  await page.waitForFunction(()=>readCat().tip.x>740)
+  await page.locator('#orbit').click()
+  await page.waitForFunction(()=>readCat().orbit)
+  await page.screenshot({path:'screenshots/orbit.jpg',quality:80})
+  await page.mouse.move(120,158);await page.mouse.down();await page.mouse.move(255,137,{steps:6});await page.mouse.up()
+  assert.ok((await scene()).yaw>0)
+  await page.locator('#orbit').click()
+ }
+ await page.locator('#menu').click()
  await page.locator('#night').click();await page.locator('.coat').nth(5).click();await page.waitForTimeout(300);assert.equal(await page.locator('.coat').nth(5).getAttribute('aria-pressed'),'true');assert.equal(await page.locator('body').evaluate(e=>e.classList.contains('night')),true);
  await page.screenshot({path:'screenshots/'+name+'-night.jpg',type:'jpeg',quality:78});assert.deepEqual(errors,[]);await page.close();console.log(name+' passed');
 }
 await browser.close();
-for(const name of ['mobile','petting','small-mobile','landscape','desktop','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
+for(const name of ['panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
