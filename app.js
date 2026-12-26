@@ -112,6 +112,7 @@ const pad=$('pad'),panel=$('panel')
 function layout(){
  angle=vh>vw*1.15?PI/2:0
  document.body.classList.toggle('vertical',!!angle)
+ pad.setAttribute('aria-orientation',angle?'vertical':'horizontal')
  const bottom=parseFloat(getComputedStyle(panel).bottom)
  upper=document.querySelector('header').getBoundingClientRect().bottom+(vh>500?28:5)
  lower=vh-bottom-(expanded?panel.offsetHeight+6:0)
@@ -125,7 +126,7 @@ function layout(){
  const along=orbit?960*factor+335*Math.abs(sin(yaw)):959
  const across=orbit?330+850*Math.abs(sin(yaw)*sin(pitch)):Math.max(371,settings.build*290)
  const fit=Math.min(length/along,width/across)
- scale=Math.max(.045,fit*Math.min(1,.92*settings.size)/settings.size)
+ scale=Math.max(.045,fit*(settings.size<=1?.92*settings.size:.92+(settings.size-1)*.5)/settings.size)
 }
 function show(open){
  expanded=open;panel.inert=!open
@@ -458,8 +459,8 @@ function render3D(t,depth,tilt){
  function ball(X,Y,Z,rx,ry,rz,color,part=0){
   grid(16,28,(u,v)=>{
    const a=cos(u*PI),b=sin(u*PI)*cos(v*2*PI),c=sin(u*PI)*sin(v*2*PI)
-   return vertex(X+rx*a,Y+ry*b,Z+rz*c,0,0,lamp(a,b,c),code(X,Y,part))
-  },paint(color))
+   return vertex(X+rx*a,Y+ry*b,Z+rz*c,2*(X<140?402:525)+a*116,336+b*80+c*60,lamp(a,b,c),code(X,Y,part))
+  },color===base?0:paint(color))
  }
  const [,base,light,dark]=coats[settings.coat]
  grid(84,52,(u,v)=>{
@@ -467,29 +468,39 @@ function render3D(t,depth,tilt){
   const head=X<276,neck=clamp((301-X)/77,0,1),h=112-13*neck+sin(t*1.93)*2*bell((X-370)/116)
   const press=depth*bell((X-hand.x)/72)*bell((Y-hand.y)/75)*(head?9:24)
   const Z=105+15*neck+sin(a)*h*Math.min(1,r/98)-press*Math.max(0,sin(a))+tilt*70*bell((X-176)/78)
-  return vertex(X,Y,Math.max(9,Z),2*clamp(X,110,720),2*(spine(X)-133+.87*r*cos(a)),lamp(-cos(u*PI)*.48,cos(a),sin(a)),code(X,Y,head?0:1))
+  return vertex(X,Y,Math.max(9,Z),2*(clamp(X,101,720)+14*bell((X-101)/27)+.26*(Z-120)*bell((X-100)/30)),2*(spine(X)-133+(.87-.35*bell((X-100)/30))*r*cos(a)),lamp(-cos(u*PI)*.48,cos(a),sin(a)),code(X,Y,head?0:1))
  },0)
  grid(53,18,(u,v,i)=>{
   const a=v*PI*2,p=tail[i],q=tail[Math.max(0,i-1)],s=tail[Math.min(53,i+1)],dir=atan2(s.y-q.y,s.x-q.x)
   const r=(34-8*u)*Math.min(1,sqrt((1-u)*14))
   return vertex(p.x-r*sin(dir)*cos(a),p.y+r*cos(dir)*cos(a),37+r*sin(a),32+u*604,112+cos(a)*r*1.5,lamp(-sin(dir)*cos(a),cos(dir)*cos(a),sin(a)),code(p.x,p.y,2))
  },1)
- const dz=tilt*7
+ const dz=tilt*55
  for(const j of [-1,1]){
   ball(191,303+j*66,40,87,34,36,base)
   ball(123,303+j*66,31,36,32,27,light)
   for(let n=-1;n<=1;n++)ball(98,303+j*66+n*15,25,14,10,15,light)
-  ball(573,303+j*86*build,58,102,43,51,base,1)
+  ball(573,303+j*82*build,65,96,47,61,base,1)
   ball(113,303+j*19,97+dz,32,27,24,light)
-  ball(115,303+j*44,144+dz,16,19,Math.max(2,16-140*tilt),dark)
-  ball(104,303+j*44,144+dz,9,15,Math.max(1,13-130*tilt),'#98a04f')
-  ball(99,303+j*44,144+dz,7,7,Math.max(1,12-120*tilt),'#261f18')
-  if(tilt<.045)ball(92,302+j*45,149+dz,2.7,3,3,'#fff3dc')
+  // Follow the curvature of the forehead with layers of almond-shaped lids and iris.
+  const open=clamp(1-tilt*10-.97*bell((t%5.6-3.1)/.09),.035,1)
+  function eye(width,height,offset,color,up=0,shift=0){
+   grid(20,8,(u,v)=>{
+    const a=2*u-1,b=2*v-1
+    const dy=shift+a*width,Y=301+j*(39+dy),Z=144+up+dz+dy*-.095+height*b*(1-a*a)**.68
+    const X=204-105*sqrt(Math.max(0,1-((Y-301)/(96*build))**2-((Z-120-dz)/97)**2))-offset
+    return vertex(X,Y,Z,0,0,.9+.14*(1-b),code(140,Y,0))
+   },paint(color))
+  }
+  eye(18,1.7+12*open,4,'#321d18')
+  eye(15,11*open,5,'#afb65d')
+  eye(7,10.8*open,6,'#171810')
+  if(open>.35)eye(3,2.8,7,'#fff8ed',4*open,j*3)
   grid(10,24,(u,v)=>{
    const a=v*PI*2,r=1-u
-   return vertex(194-22*u+32*r*cos(a),303+j*(58+39*u+37*r*sin(a)),176+85*u+dz+tilt*120*u,0,0,lamp(cos(a),j*sin(a),.32),code(187,303+j*66,0))
-  },paint(base))
-  const points=[[159,42,192],[161,86,188],[168,95,250+tilt*120]].map(([X,Y,Z])=>vertex(X,303+j*Y,Z+dz,0,0,1,code(180,303,0)))
+   return vertex(194-22*u+32*r*cos(a),303+j*(58+39*u+37*r*sin(a)),176+85*u+dz+tilt*120*u,410+55*cos(a),310+u*115,lamp(cos(a),j*sin(a),.32),code(187,303+j*66,0))
+  },0)
+  const points=[[163,46,194],[165,85,193],[168,95,246+tilt*120]].map(([X,Y,Z])=>vertex(X,303+j*Y,Z+dz,0,0,1,code(180,303,0)))
   triangle(...points,paint('#b87667'))
  }
  ball(82,303,112+dz,9,12,7,'#ab645e')
@@ -543,7 +554,7 @@ function frame(now){
    const X=107+i*1.3,Y=303+j*(21+i*2.6)+tilt*40
    const reach=lerp(110-i*3,22+i*10,spread),fan=lerp(64,108+i*4,spread)
    ctx.beginPath();ctx.moveTo(X,Y);ctx.quadraticCurveTo(X-20+19*i/6,Y+j*56,X+reach,Y+j*fan)
-   ctx.strokeStyle='#fff9e9bc';ctx.lineWidth=.88;ctx.stroke()
+   ctx.strokeStyle='#56331b63';ctx.lineWidth=2;ctx.stroke();ctx.strokeStyle='#fff9e9ed';ctx.lineWidth=1.2;ctx.stroke()
   }
   ear(j,t,tilt)
  }
@@ -569,7 +580,15 @@ function frame(now){
 }
 
 
-let audio=null;function initAudio(){if(audio){audio.ac.resume().catch(()=>{});return}try{const ac=new (window.AudioContext||window.webkitAudioContext)(),osc=ac.createOscillator(),pulse=ac.createOscillator(),gain=ac.createGain(),mod=ac.createGain(),out=ac.createGain();osc.type='triangle';osc.frequency.value=51;pulse.frequency.value=24;mod.gain.value=.34;gain.gain.value=.44;out.gain.value=0;pulse.connect(mod);mod.connect(gain.gain);osc.connect(gain);gain.connect(out);const buffer=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),data=buffer.getChannelData(0);let v=0,r=seeded(12);for(let i=0;i<data.length;i++){v=.95*v+(r()*2-1)*.05;data[i]=v}const noise=ac.createBufferSource(),filter=ac.createBiquadFilter(),ng=ac.createGain();noise.buffer=buffer;noise.loop=true;filter.type='lowpass';filter.frequency.value=150;ng.gain.value=.32;noise.connect(filter);filter.connect(ng);ng.connect(gain);out.connect(ac.destination);osc.start();pulse.start();noise.start();audio={ac,out};ac.resume().catch(()=>{})}catch{}}
+let audio=null;function initAudio(){if(audio){audio.ac.resume().catch(()=>{});return}try{const ac=new (window.AudioContext||window.webkitAudioContext)(),osc=ac.createOscillator(),pulse=ac.createOscillator(),gain=ac.createGain(),mod=ac.createGain(),out=ac.createGain();osc.type='triangle';osc.frequency.value=51;pulse.frequency.value=24;mod.gain.value=.34;gain.gain.value=.44;out.gain.value=0;pulse.connect(mod);mod.connect(gain.gain);osc.connect(gain);gain.connect(out);const buffer=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),data=buffer.getChannelData(0);let v=0,r=seeded(12);for(let i=0;i<data.length;i++){v=.95*v+(r()*2-1)*.05;data[i]=v}const noise=ac.createBufferSource(),filter=ac.createBiquadFilter(),ng=ac.createGain();noise.buffer=buffer;noise.loop=true;filter.type='lowpass';filter.frequency.value=420;ng.gain.value=.82;noise.connect(filter);filter.connect(ng);ng.connect(gain);out.connect(ac.destination);
+ // Keep some pulsed texture audible through small phone speakers.
+ const resonance=ac.createBiquadFilter(),air=ac.createGain()
+ resonance.type='bandpass';resonance.frequency.value=278;resonance.Q.value=1.6
+ air.gain.value=.72;noise.connect(resonance);resonance.connect(air);air.connect(gain)
+ const breath=ac.createOscillator(),variation=ac.createGain()
+ breath.frequency.value=.31;variation.gain.value=1.8
+ breath.connect(variation);variation.connect(pulse.frequency);breath.start()
+ osc.start();pulse.start();noise.start();audio={ac,out};ac.resume().catch(()=>{})}catch{}}
 function sync(){document.body.classList.toggle('night',settings.night);$('night').setAttribute('aria-pressed',String(settings.night));$('night').querySelector('.icon').textContent=settings.night?'☀':'☾';$('night').querySelector('.action-label').textContent=settings.night?'日間':'夜間';$('coat-name').textContent=coats[settings.coat][0];$('sound').setAttribute('aria-pressed',String(settings.sound));$('size').value=settings.size;$('build').value=settings.build;[...$('coats').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===settings.coat)))}
 coats.forEach(([name,base,light,dark,pattern],i)=>{const b=document.createElement('button');b.className='coat';b.title=name;b.setAttribute('aria-label',name);const swatch=document.createElement('span');swatch.className='swatch';b.append(swatch);swatch.style.background=pattern==='plain'?'radial-gradient(circle at 30% 25%,'+light+','+base+','+dark+')':'repeating-linear-gradient(115deg,'+base+' 0 7px,'+dark+' 8px 12px,'+light+' 13px 18px)';b.addEventListener('click',()=>{if(settings.coat===i)return;settings.coat=i;sync();rebuild();save()});$('coats').append(b)});
 for(const field of ['size','build'])$(field).addEventListener('input',e=>{settings[field]=Number(e.target.value);layout();save()});$('night').addEventListener('click',()=>{settings.night=!settings.night;sync();save()});$('sound').addEventListener('click',()=>{settings.sound=!settings.sound;if(settings.sound)initAudio();sync();save()});$('full').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else return}catch{}});sync();layout();requestAnimationFrame(frame);

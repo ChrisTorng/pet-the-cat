@@ -7,12 +7,12 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  const page=await browser.newPage({viewport:{width,height},hasTouch:touch,deviceScaleFactor:1});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/app.js*',async route=>{
   const response=await route.fetch()
-  await route.fulfill({response,body:await response.text()+'\nwindow.readCat=()=>({region,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle,expanded,orbit,deep,yaw,fromPad,tucked,tip:tail[53],groom:groom.size,upper,lower,left,right,head:lean.x})'})
+  await route.fulfill({response,body:await response.text()+'\nwindow.readCat=()=>({region,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle,expanded,orbit,deep,yaw,fromPad,tucked,tip:tail[53],groom:groom.size,upper,lower,left,right,head:lean.x,sample:orbit&&project?project(185,303,210):null})'})
  })
  await page.goto('http://127.0.0.1:8000/');await page.locator('.coat').last().waitFor();if(process.env.CAT_TEST_FONTS){
   for(const font of ['noto-sans-tc','noto-sans-symbols-2'])await page.addStyleTag({url:'/node_modules/@fontsource/'+font+'/400.css'})
-  await page.addStyleTag({content:'body{font-family:system-ui,"Noto Sans TC","Noto Sans Symbols 2",sans-serif}'})
-  await page.evaluate(async()=>{await document.fonts.load('400 16px "Noto Sans TC"',document.body.innerText);await document.fonts.ready})
+  await page.addStyleTag({content:'body,button,input,#hint,.palette-title,.sliders,.credit{font-family:"Noto Sans TC","Noto Sans Symbols 2",sans-serif}'})
+  await page.evaluate(async()=>{await document.fonts.load('400 16px "Noto Sans TC"',document.body.innerText+'收尾伸尾俯視輕撫深揉');await document.fonts.ready})
  }
  await page.waitForTimeout(400);
  const bounds=await page.locator('canvas').boundingBox();assert.deepEqual(bounds,{x:0,y:0,width,height});assert.equal(await page.locator('.coat').count(),13);
@@ -84,6 +84,11 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   await page.locator('#orbit').click()
   await page.waitForFunction(()=>readCat().orbit)
   await page.screenshot({path:'screenshots/orbit.jpg',quality:80})
+  const shot=await scene()
+  await page.mouse.move(shot.ox+(shot.sample[0]-540)*shot.scale,shot.oy+(shot.sample[1]-540)*shot.scale)
+  await page.mouse.down()
+  await page.waitForFunction(()=>readCat().region==='head'&&readCat().head>.04)
+  await page.mouse.up()
   await page.mouse.move(120,158);await page.mouse.down();await page.mouse.move(255,137,{steps:6});await page.mouse.up()
   assert.ok((await scene()).yaw>0)
   await page.locator('#orbit').click()
