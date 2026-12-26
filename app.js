@@ -333,17 +333,50 @@ function pose(X,Y,Z){
  const a=turnHead*clamp((321-X)/106,0,1),u=X-222,v=Y-303
  return [222+u*cos(a)-v*sin(a),303+u*sin(a)+v*cos(a),Z+Math.abs(a)*12]
 }
-// Keep the original gesture axes through the entire crossing.
+// Save the ground point in the initial camera's horizontal/depth basis.
+function startTurn(e,X,Y){
+ const p=orbit?pitch:PI/2
+ const d=(Y-313-104*cos(p))/sin(p)
+ return {x:e.clientX,y:e.clientY,yaw:orbit?yaw:0,pitch:p,u:X-523,d}
+}
 function turn(e){
  const dx=e.clientX-drag.x,dy=e.clientY-drag.y
  if(hypot(dx,dy)<5&&!orbit)return
- const along=angle?dy:dx,across=angle?-dx:dy
- const width=angle?right-left:lower-upper
- const length=angle?lower-upper:right-left
- yaw=drag.yaw+along*drag.sign*PI/Math.max(170,length*.65)
- pitch=clamp(drag.pitch-across*PI/Math.max(175,width*.96),.105,PI-.105)
  if(!orbit)setView(true)
- layout()
+ const along=angle?dy:dx,across=angle?-dx:dy
+ const width=angle?right-left:lower-upper,length=angle?lower-upper:right-left
+ const tx=e.clientX-(left+right)/2,ty=e.clientY-(upper+lower)/2
+ const U=angle?ty:tx,V=angle?-tx:ty
+ const {u,d}=drag
+ const limit=p=>clamp(p,.105,PI-.105)
+ const desiredYaw=drag.yaw-along*Math.sign(d||1)*PI/Math.max(170,length*.65)
+ const desiredPitch=limit(drag.pitch-across*PI/Math.max(175,width*.96))
+ function residual(a,b){
+  const k=fitScale(a,b)*settings.size,c=cos(a-drag.yaw),s=sin(a-drag.yaw)
+  return [U-k*(u*c-d*s),V-k*((d*c+u*s)*sin(b)+104*cos(b))]
+ }
+ // Near the horizon, even a small rotation can fling a distant floor point
+ // off screen. Prefer angles that keep the cat centered, then pan the
+ // remaining distance exactly. Keep the overhead crossing unconstrained.
+ let a=desiredYaw,b=desiredPitch
+ const penalty=(.38*Math.min(width,length))**2
+ const blend=clamp(Math.max((Math.abs(cos(drag.pitch))-.36)*4,(Math.abs(along)-.4*Math.abs(across))/Math.max(8,hypot(along,across)))*1.8,0,1)
+ if(blend){
+  a=drag.yaw;b=drag.pitch
+  for(let i=0;i<10;i++){
+   const [x,y]=residual(a,b),h=.0001
+   const [x1,y1]=residual(a+h,b),[x2,y2]=residual(a,b+h)
+   const ax=(x1-x)/h,ay=(y1-y)/h,bx=(x2-x)/h,by=(y2-y)/h
+   const aa=ax*ax+ay*ay+penalty,bb=bx*bx+by*by+penalty,ab=ax*bx+ay*by
+   const A=penalty*(desiredYaw-a)-ax*x-ay*y,B=penalty*(desiredPitch-b)-bx*x-by*y
+   const da=clamp((A*bb-B*ab)/(aa*bb-ab*ab),-.21,.21)
+   a+=da;b=limit(b+clamp((B-ab*da)/bb,-.21,.21))
+  }
+ }
+ a=lerp(desiredYaw,a,blend);b=lerp(desiredPitch,b,blend)
+ yaw=a;pitch=b;scale=fitScale(a,b)
+ const [x,y]=residual(a,b)
+ ox=(left+right)/2+(angle?-y:x);oy=(upper+lower)/2+(angle?x:y)
 }
 function point(e,start=false){
  if(id!==null&&id!==e.pointerId)return
@@ -364,7 +397,7 @@ function point(e,start=false){
  }else if(p){X=p.x;Y=p.y;part=p.part;surfaceZ=p.z}
  else if(!orbit)part=hit(X,Y)
  if(start&&!part){
-  drag={x:e.clientX,y:e.clientY,yaw:orbit?yaw:0,pitch:orbit?pitch:PI/2,sign:Y<313?1:-1}
+  drag=startTurn(e,X,Y)
   region=null;feature='';return
  }
  const j=w?.j??(Y<303?-1:1),idx=j>0?1:0
@@ -709,6 +742,10 @@ function render3D(t,depth,tilt){
 
 function frame(now){
  const dt=clamp((now-last)/1000,.001,.033),t=now/1000;last=now
+ if(orbit&&!drag&&id===null){
+  const ease=1-exp(-dt*14)
+  ox=lerp(ox,(left+right)/2,ease);oy=lerp(oy,(upper+lower)/2,ease)
+ }
  if(key){
   const u=.5+.5*sin(t*2.7)
   if(key==='Space')target(305+344*u,294+18*sin(t*2),true)

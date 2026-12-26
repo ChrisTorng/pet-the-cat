@@ -7,7 +7,7 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  const page=await browser.newPage({viewport:{width,height},hasTouch:touch,deviceScaleFactor:1});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/app.js*',async route=>{
   const response=await route.fetch()
-  await route.fulfill({response,body:await response.text()+'\nwindow.readCat=()=>({region,pitch,feature,closed,fan,whiskers,flick,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle,expanded,orbit,deep,yaw,fromPad,root:tail[0],segments:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),tip:tail[53],groom:groom.size,upper,lower,left,right,head:lean.x,sample:orbit&&project?project(185,303,210):null})'})
+  await route.fulfill({response,body:(await response.text()).replace('ctx.fillStyle=matPattern','window.floorMatrix=ctx.getTransform();ctx.fillStyle=matPattern')+'\nwindow.readCat=()=>({region,pitch,feature,closed,fan,whiskers,flick,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle,expanded,orbit,deep,yaw,fromPad,root:tail[0],segments:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),tip:tail[53],groom:groom.size,upper,lower,left,right,head:lean.x,sample:orbit&&project?project(185,303,210):null})'})
  })
  await page.goto('http://127.0.0.1:8000/');await page.locator('.coat').last().waitFor();if(process.env.CAT_TEST_FONTS){
   for(const font of ['noto-sans-tc','noto-sans-symbols-2'])await page.addStyleTag({url:'/node_modules/@fontsource/'+font+'/400.css'})
@@ -17,6 +17,16 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  await page.waitForTimeout(400);
  const bounds=await page.locator('canvas').boundingBox();assert.deepEqual(bounds,{x:0,y:0,width,height});assert.equal(await page.locator('.coat').count(),13);
  const scene=()=>page.evaluate(()=>readCat())
+ const floorPoint=async(x,y)=>page.evaluate(([x,y])=>{
+  const p=new DOMPoint(x,y).matrixTransform(window.floorMatrix.inverse())
+  return [p.x,p.y]
+ },[x,y])
+ const follows=async(p,x,y)=>{
+  await page.waitForFunction(([p,x,y])=>{
+   const q=new DOMPoint(...p).matrixTransform(window.floorMatrix)
+   return Math.hypot(q.x-x,q.y-y)<1
+  },[p,x,y],{timeout:2500})
+ }
  const checkLayout=async()=>{
   const s=await scene()
   const len=s.angle?s.lower-s.upper:s.right-s.left
@@ -83,6 +93,13 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   assert.ok((await scene()).orbit&&(await scene()).pitch>2.6)
   await page.waitForTimeout(350)
   await page.screenshot({path:'screenshots/side-view.jpg',quality:80})
+  const p=await floorPoint(86,oy)
+  await touch('touchStart',86,oy)
+  await touch('touchMove',134,oy-16)
+  await follows(p,134,oy-16)
+  await touch('touchMove',66,oy+20)
+  await follows(p,66,oy+20)
+  await touch('touchEnd')
   await page.locator('#orbit').click()
  }
  await page.locator('canvas').focus();await page.keyboard.down('Space');await page.waitForTimeout(950);await page.keyboard.up('Space');assert.equal(await page.locator('#hint').evaluate(e=>e.classList.contains('used')),true);
@@ -107,7 +124,10 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   await page.mouse.down()
   await page.waitForFunction(()=>readCat().region==='head'&&readCat().head>.04&&readCat().closed>.9)
   await page.mouse.up()
-  await page.mouse.move(120,158);await page.mouse.down();await page.mouse.move(255,137,{steps:6});await page.mouse.up()
+  const p=await floorPoint(120,158)
+  await page.mouse.move(120,158);await page.mouse.down();await page.mouse.move(255,137,{steps:6})
+  await follows(p,255,137)
+  await page.mouse.up()
   assert.notEqual((await scene()).yaw,shot.yaw)
   await page.locator('#orbit').click()
   await page.mouse.move(100,125);await page.mouse.down();await page.mouse.move(200,127);await page.mouse.up()
