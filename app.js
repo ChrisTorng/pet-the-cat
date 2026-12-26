@@ -32,6 +32,33 @@ function field(tail){
  const shortRoots=new Uint32Array(b.width*b.height),longRoots=new Uint32Array(shortRoots.length),N=w*h*2+1
  const light=new Float32Array(N),stripe=new Float32Array(N),patch=new Float32Array(N),edge=new Float32Array(N),point=new Float32Array(N),white=new Float32Array(N)
  const r=seeded(138)
+ const rng=seeded(tail?937:281)
+ const markings=[[],[]]
+ for(const side of markings){
+  for(let pos=tail?20:236;pos<(tail?345:745);pos+=tail?30+rng()*29:36+rng()*45){
+   side.push({pos,width:6+rng()*14,start:rng()**3*.54,end:.49+rng()*.63,
+    sweep:(rng()-.63)*98,bow:13+rng()*31,phase:rng()*6,split:rng()<.46,shade:.54+rng()*.51})
+  }
+ }
+ function marking(x,v,u,f,head,ripple,wave){
+  if(tail){
+   let m=0
+   for(const s of markings[0])m=Math.max(m,bell((x-s.pos+u*6*sin(s.phase)+2*wave)/(s.width*.76))*s.shade)
+   return clamp(.1+m+.42*bell((x-337)/21)+.07*ripple,0,1)
+  }
+  let m=0
+  for(const s of markings[u<0?0:1]){
+   if(Math.abs(x-s.pos)>130)continue
+   const q=x-s.pos+s.sweep*f+s.bow*sin(3.5*f)+6*sin(10*f+s.phase)+3*wave+2*ripple
+   const w=s.width*(1.12-.54*f+.21*sin(s.phase+11*f))
+   const fade=clamp((f-s.start+.13)*6,0,1)*clamp((s.end-f)*6,0,1)
+   const fork=s.split?.72*bell((q-36*clamp((f-.32)*2,0,1))/(.62*w)):0
+   m=Math.max(m,fade*s.shade*Math.max(bell(q/w),fork))
+  }
+  const spineMark=bell((v+6*wave)/(14+5*sin(.035*x)))
+  const crown=.5+.44*cos(v/(.65+.004*(x-100))*.25+.75*wave+.23*ripple)
+  return clamp(.09+.07*ripple+.065*wave+lerp(.86*m+.54*spineMark,crown*.81,head),0,1)
+ }
  let count=0
  for(let col=0;col<(tail?336:634);col++){
   const x=(tail?8:99)+col,y0=tail?cy:spine(x)-133
@@ -43,9 +70,7 @@ function field(tail){
    const theta=tail?.23*u:atan2(v,x-128)*head+u*(.33+.22*cos((x-340)*.025))-.10*cos(x*.021)
    const angle=theta+.081*ripple+.06*wave+(r()-.5)*.32
    const length=7*(1+r())*(1-head*.42)
-   const t=tail?x*.145+u*.6:(x+9*sin(x*.03+f*2)+24*f*f+3*wave)*.123
-   const bands=tail?sin(t):lerp(sin(t)+.43*sin(t*2.2)+.23*sin(x*.23+v*.08),cos(v/(.65+.004*(x-100))*.25+.75*wave+.23*ripple),head)
-   stripe[i]=clamp(.39*bands+.32+.12*ripple+.26*bell(v/19),0,1)
+   stripe[i]=marking(x,v,u,f,head,ripple,wave)
    patch[i]=sin(x*.031+y*.023)+cos(y*.052-x*.008)+.45*sin(y*.054+x*.075)+ripple*.15
    white[i]=clamp(2*(sin(x*.019-y*.019)+cos(y*.031)+.18*ripple),0,1)
    point[i]=tail?1:clamp(head*.96+.35*bell((x-682)/96)+.06*wave,0,1)
@@ -107,7 +132,7 @@ rebuild()
 
 
 let scale,ox,oy,angle,bg,vw,vh,dpr,upper,lower,left,right
-let expanded=true,timer,deep=false,orbit=false,yaw=-.82,pitch=.52,drag=null,fromPad=false,tucked=false
+let expanded=true,timer,deep=false,orbit=false,yaw=-.82,pitch=.52,drag=null,fromPad=false
 const pad=$('pad'),panel=$('panel')
 function layout(){
  angle=vh>vw*1.15?PI/2:0
@@ -121,12 +146,15 @@ function layout(){
  if(!angle)lower-=46
  left=angle?pad.getBoundingClientRect().right+5:8;right=vw-8
  ox=(left+right)/2;oy=(upper+lower)/2
+ scale=fitScale(yaw,pitch)
+}
+function fitScale(yaw,pitch){
  const length=angle?lower-upper:right-left,width=angle?right-left:lower-upper
  const factor=orbit?Math.abs(cos(yaw)):1
  const along=orbit?960*factor+335*Math.abs(sin(yaw)):959
  const across=orbit?330+850*Math.abs(sin(yaw)*sin(pitch)):Math.max(371,settings.build*290)
  const fit=Math.min(length/along,width/across)
- scale=Math.max(.045,fit*(settings.size<=1?.92*settings.size:.92+(settings.size-1)*.5)/settings.size)
+ return Math.max(.045,fit*(settings.size<=1?.92*settings.size:.92+(settings.size-1)*.5)/settings.size)
 }
 function show(open){
  expanded=open;panel.inert=!open
@@ -145,8 +173,6 @@ function setView(on){
  $('hint').classList.remove('used');layout()
 }
 $('orbit').onclick=()=>{stop();show(false);setView(!orbit)}
-function curl(on){tucked=on;$('curl').textContent=on?'伸尾':'收尾'}
-$('curl').onclick=()=>{show(false);curl(!tucked)}
 function resize(){
  vw=canvas.clientWidth;vh=canvas.clientHeight;dpr=Math.min(devicePixelRatio,2)
  canvas.width=vw*dpr;canvas.height=vh*dpr
@@ -238,33 +264,46 @@ function coords(e){
  const dx=(e.clientX-ox)/scale/settings.size,dy=(e.clientY-oy)/scale/settings.size
  return [523+dx*cos(angle)+dy*sin(angle),313-dx*sin(angle)+dy*cos(angle)]
 }
+// Invert the local screen motion of the picked point, including auto-fit and portrait rotation.
+function turn(e){
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+ if(!orbit&&hypot(dx,dy)<7)return
+ if(!orbit){yaw=0;pitch=1.51;setView(true)}
+ const px=drag.x-ox,py=drag.y-oy
+ const u=angle?py:px,v=angle?-px:py
+ const du=angle?dy:dx,dv=angle?-dx:dy
+ const k=scale*settings.size,D=(v-104*k*cos(pitch))/sin(pitch)
+ function screen(a,b){
+  const ratio=fitScale(yaw+a,pitch+b)/scale
+  return [(u*cos(a)-D*sin(a))*ratio,((D*cos(a)+u*sin(a))*sin(pitch+b)+104*k*cos(pitch+b))*ratio]
+ }
+ const h=.001,A=screen(h,0),B=screen(-h,0),C=screen(0,h),E=screen(0,-h)
+ const ax=(A[0]-B[0])/(2*h),ay=(A[1]-B[1])/(2*h)
+ const bx=(C[0]-E[0])/(2*h),by=(C[1]-E[1])/(2*h)
+ const damp=(95*k)**2,aa=ax*ax+ay*ay+damp,bb=bx*bx+by*by+damp,ab=ax*bx+ay*by
+ const dotA=du*ax+dv*ay,dotB=du*bx+dv*by,det=aa*bb-ab*ab
+ const dp=clamp((aa*dotB-ab*dotA)/det,Math.max(-.26,.14-pitch),Math.min(.26,1.51-pitch))
+ yaw+=clamp((dotA-ab*dp)/aa,-.35,.35);pitch+=dp
+ drag.x=e.clientX;drag.y=e.clientY;layout()
+}
 function point(e,start=false){
  if(id!==null&&id!==e.pointerId)return
- if(drag){
-  const dx=e.clientX-drag.x,dy=e.clientY-drag.y
-  if(!orbit&&hypot(dx,dy)<7)return
-  yaw=drag.yaw+dx*.009;pitch=clamp(drag.pitch+dy*.007,.14,1.51)
-  if(!orbit)setView(true)
-  layout();return
- }
+ if(drag){turn(e);return}
  let [X,Y]=coords(e),part
  if(orbit){
   const p=pick(X,Y)
   direct3D=[X,Y]
-  if(tailGrab&&p?.part!=='back'){
+  if(tailGrab||start&&p?.part==='tail'){
    const d=(Y-313-67*cos(pitch))/sin(pitch),u=X-523
    X=523+u*cos(yaw)+d*sin(yaw);Y=313-u*sin(yaw)+d*cos(yaw);part='tail'
   }else if(p){X=p.x;Y=p.y;part=p.part}
   else part=null
  }else part=hit(X,Y)
  if(start&&!part){
-  drag={x:e.clientX,y:e.clientY,yaw:orbit?yaw:0,pitch:orbit?pitch:1.25};region=null;return
+  drag={x:e.clientX,y:e.clientY};region=null;return
  }
- if(start&&part==='tail'){tailGrab=true;curl(false)}
- if(tailGrab){
-  if(part==='back'&&X<645&&Math.abs(Y-303)<65){tailGrab=false;curl(true)}
-  else part='tail'
- }
+ if(start&&part==='tail')takeTail(X,Y)
+ if(tailGrab)part='tail'
  if(orbit&&!part){region=null;return}
  target(X,Y,id!==null,e.pressure,part)
 }
@@ -313,30 +352,56 @@ window.onkeydown=e=>{
  e.preventDefault();key=e.code;touch=false;if(settings.sound)initAudio()
 }
 window.onkeyup=e=>{if(key===e.code)stop()}
-function drawTail(t,dt){
- const held=tailGrab||key==='KeyT'
- const straight=spring(bend,held?clamp((hypot(x-662,y-302)-72)/230,0,1):0,dt,108,17)
- const tilt=spring(lift,held?atan2(y-302,x-662):0,dt,112,18)
- const root={x:670+17*cos(tilt),y:302+sin(tilt)*48}
- const next=[]
- let X=root.x,Y=root.y
- for(let i=0;i<54;i++){
-  const u=i/53,a=(-.28+2.99*u*u+.29*sin(t*1.85-3*u)*u+.15*sin(t*3)*u**4)*(1-straight)+tilt
-  next.push(tucked&&!held?{x:677+43*sin(PI*u)-150*u**3,y:305+61*sin(u*2.4)}:{x:X,y:Y})
-  X+=cos(a)*6;Y+=sin(a)*6
+const rump={x:686,y:303},link=5.8
+let grasp=53,offsetX=0,offsetY=0,sideSign=1
+const arcs=Array.from({length:53},(_,i)=>-.28+2.99*(i/53)**2)
+const deltaAngle=a=>atan2(sin(a),cos(a))
+function takeTail(X,Y){
+ tailGrab=true
+ let best=Infinity
+ for(const [i,p] of tail.entries()){
+  const d=hypot(X-p.x,Y-p.y)
+  if(d<best){grasp=Math.max(1,i);best=d}
  }
- if(held){
-  // Solve the chain from both ends. Limit reach without stretching the segments.
-  const pin=(a,b)=>{const k=6/(hypot(a.x-b.x,a.y-b.y)||1);a.x=b.x+(a.x-b.x)*k;a.y=b.y+(a.y-b.y)*k}
-  for(let n=0;n<6;n++){
-   next[53]={x,y}
-   for(let j=52;j>=0;j--)pin(next[j],next[j+1])
-   next[0]=root
-   for(let j=1;j<=53;j++)pin(next[j],next[j-1])
+ offsetX=tail[grasp].x-X;offsetY=tail[grasp].y-Y
+}
+function drawTail(t,dt){
+ const held=tailGrab||key==='KeyT',n=tailGrab?grasp:53
+ const dx=x+(tailGrab?offsetX:0)-rump.x,dy=y+(tailGrab?offsetY:0)-rump.y
+ const reach=hypot(dx,dy)
+ const straight=spring(bend,held?clamp(reach/(n*link),0,1):0,dt,108,17)
+ if(held&&Math.abs(dy)>32)sideSign=Math.sign(dy)
+ // Route the tail along the haunch as the finger moves inward.
+ const wrap=clamp((67-dx)/155,0,1)*clamp((202-Math.abs(dy))/98,0,1)
+ const heading=atan2(dy,dx)
+ let X=rump.x,Y=rump.y
+ tail=[{...rump}]
+ for(let i=0;i<53;i++){
+  const u=i/53
+  if(held){
+   const tuck=sideSign*(.14+2.98*clamp((i-3)/35,0,1))
+   const aim=heading+sideSign*(1-straight)*(i/n-.5)*2.6
+   const a=aim+deltaAngle(tuck-aim)*wrap
+   arcs[i]+=deltaAngle(a-arcs[i])*(1-exp(-dt*(i<n?23:10)))
+  }
+  const a=arcs[i]+(held?0:.21*sin(t*1.85-3*u)*u+.14*sin(t*3)*u**4)
+  X+=link*cos(a);Y+=link*sin(a);tail.push({x:X,y:Y})
+ }
+ if(held&&wrap<1){
+  const pin=(a,b)=>{const dir=atan2(a.y-b.y,a.x-b.x);a.x=b.x+link*cos(dir);a.y=b.y+link*sin(dir)}
+  const goal={x:lerp(rump.x+dx,tail[n].x,wrap),y:lerp(rump.y+dy,tail[n].y,wrap)}
+  for(let pass=0;pass<5;pass++){
+   tail[n]={...goal}
+   for(let i=n-1;i>=0;i--)pin(tail[i],tail[i+1])
+   tail[0]={...rump}
+   for(let i=1;i<=n;i++)pin(tail[i],tail[i-1])
+  }
+  for(let i=1;i<=53;i++){
+   const p=tail[i-1],q=tail[i]
+   if(i<=n)arcs[i-1]=atan2(q.y-p.y,q.x-p.x)
+   else{q.x=p.x+link*cos(arcs[i-1]);q.y=p.y+link*sin(arcs[i-1])}
   }
  }
- const w=1-exp(-dt*(held?32:9))
- tail=next.map((p,i)=>tail[i]?{x:lerp(tail[i].x,p.x,w),y:lerp(tail[i].y,p.y,w)}:p)
  if(orbit)return
  for(let i=0;i<54;i+=3)spot(ctx,tail[i].x+5,tail[i].y+13,56,45,'#351c1228')
  for(let i=0;i<54;i++){
@@ -441,6 +506,40 @@ function grid(rows,cols,vertex,tex){
 }
 function paint(hex){const [r,g,b]=rgb(hex);return r|(g<<8)|(b<<16)}
 let baseColor
+// Project a woven mat and every contact shadow in the same ground plane (Z=0).
+function makeMat(){
+ const mat=surface(768,768),c=mat.getContext('2d'),r=seeded(247)
+ c.fillStyle='#ebd7b8';c.fillRect(0,0,768,768)
+ for(let i=0;i<768;i++){
+  c.fillStyle=i%3?'#fff7df26':'#89624315';c.fillRect(i,0,1,768)
+  c.fillStyle=i%4?'#fff7df16':'#8962431a';c.fillRect(0,i,768,1)
+ }
+ for(let i=0;i<24000;i++){
+  c.fillStyle=r()<.5?'#fff8e63e':'#6e4e3020';c.fillRect(r()*768,r()*768,2+r()*9,1.5)
+ }
+ for(let i=0;i<768;i+=192){
+  for(const k of [0,7,14]){
+   c.fillStyle=k===7?'#fff9df55':'#91654325'
+   c.fillRect(i+k,0,k===7?5:2,768);c.fillRect(0,i+k,768,k===7?5:2)
+  }
+ }
+ return ctx.createPattern(mat,'repeat')
+}
+let matPattern
+function ground(P,Q){
+ ctx.save();ctx.translate(523,313+104*Q);ctx.scale(1,P);ctx.rotate(yaw);ctx.translate(-523,-313)
+ ctx.fillStyle=matPattern??=makeMat()
+ const reach=1100+hypot(vw,vh)/(scale*settings.size*P)
+ ctx.fillRect(523-reach,313-reach,2*reach,2*reach)
+ spot(ctx,440,336,465,231,'#45291485')
+ for(let X=142;X<730;X+=43)spot(ctx,X,spine(X),130,radius(X)*settings.build+43,'#34180781')
+ for(const j of [-1,1]){
+  spot(ctx,163,303+j*66,128,52,'#32180bd9')
+  spot(ctx,580,303+j*82*settings.build,138,67,'#32180bde')
+ }
+ for(let i=0;i<54;i+=3)spot(ctx,tail[i].x+3,tail[i].y+5,57,50,'#34180770')
+ ctx.restore()
+}
 function render3D(t,depth,tilt){
  if(revision!==settings.coat){
   revision=settings.coat;baseColor=paint(coats[revision][1])
@@ -473,7 +572,7 @@ function render3D(t,depth,tilt){
  grid(53,18,(u,v,i)=>{
   const a=v*PI*2,p=tail[i],q=tail[Math.max(0,i-1)],s=tail[Math.min(53,i+1)],dir=atan2(s.y-q.y,s.x-q.x)
   const r=(34-8*u)*Math.min(1,sqrt((1-u)*14))
-  return vertex(p.x-r*sin(dir)*cos(a),p.y+r*cos(dir)*cos(a),37+r*sin(a),32+u*604,112+cos(a)*r*1.5,lamp(-sin(dir)*cos(a),cos(dir)*cos(a),sin(a)),code(p.x,p.y,2))
+  return vertex(p.x-r*sin(dir)*cos(a),p.y+r*cos(dir)*cos(a),37+45*bell(u/.22)+r*sin(a),32+u*604,112+cos(a)*r*1.5,lamp(-sin(dir)*cos(a),cos(dir)*cos(a),sin(a)),code(p.x,p.y,2))
  },1)
  const dz=tilt*55
  for(const j of [-1,1]){
@@ -504,8 +603,7 @@ function render3D(t,depth,tilt){
   triangle(...points,paint('#b87667'))
  }
  ball(82,303,112+dz,9,12,7,'#ab645e')
- ctx.save();ctx.translate(523,313);ctx.scale(1,P);ctx.rotate(yaw)
- spot(ctx,-104,12,404,183,'#321b11bc');ctx.restore()
+ ground(P,Q)
  vc.putImageData(pixels,0,0);ctx.drawImage(view,-17,-227)
  if(S<-.15)for(const j of [-1,1])for(let i=0;i<5;i++){
   const A=project(83,303+j*21,99+i*2),B=project(88,303+j*85,110+i*4),E=project(122+10*i,303+j*(128+tilt*240),83+11*i)
@@ -532,7 +630,7 @@ function frame(now){
  hand.alpha=lerp(hand.alpha,region?1:0,dt*14)
  const follow=1-exp(-32*dt)
  hand.x=lerp(hand.x,x,follow);hand.y=lerp(hand.y,y,follow)
- ctx.resetTransform();ctx.drawImage(bg,0,0)
+ ctx.resetTransform();if(!orbit)ctx.drawImage(bg,0,0)
  ctx.scale(dpr,dpr);ctx.translate(ox,oy);ctx.rotate(angle)
  ctx.scale(scale*settings.size,scale*settings.size);ctx.translate(-523,-313)
  drawTail(t,dt)

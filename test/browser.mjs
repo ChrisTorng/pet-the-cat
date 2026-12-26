@@ -7,12 +7,12 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  const page=await browser.newPage({viewport:{width,height},hasTouch:touch,deviceScaleFactor:1});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/app.js*',async route=>{
   const response=await route.fetch()
-  await route.fulfill({response,body:await response.text()+'\nwindow.readCat=()=>({region,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle,expanded,orbit,deep,yaw,fromPad,tucked,tip:tail[53],groom:groom.size,upper,lower,left,right,head:lean.x,sample:orbit&&project?project(185,303,210):null})'})
+  await route.fulfill({response,body:await response.text()+'\nwindow.readCat=()=>({region,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle,expanded,orbit,deep,yaw,fromPad,root:tail[0],segments:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),tip:tail[53],groom:groom.size,upper,lower,left,right,head:lean.x,sample:orbit&&project?project(185,303,210):null})'})
  })
  await page.goto('http://127.0.0.1:8000/');await page.locator('.coat').last().waitFor();if(process.env.CAT_TEST_FONTS){
   for(const font of ['noto-sans-tc','noto-sans-symbols-2'])await page.addStyleTag({url:'/node_modules/@fontsource/'+font+'/400.css'})
   await page.addStyleTag({content:'body,button,input,#hint,.palette-title,.sliders,.credit{font-family:"Noto Sans TC","Noto Sans Symbols 2",sans-serif}'})
-  await page.evaluate(async()=>{await document.fonts.load('400 16px "Noto Sans TC"',document.body.innerText+'收尾伸尾俯視輕撫深揉');await document.fonts.ready})
+  await page.evaluate(async()=>{await document.fonts.load('400 16px "Noto Sans TC"',document.body.innerText+'俯視輕撫深揉');await document.fonts.ready})
  }
  await page.waitForTimeout(400);
  const bounds=await page.locator('canvas').boundingBox();assert.deepEqual(bounds,{x:0,y:0,width,height});assert.equal(await page.locator('.coat').count(),13);
@@ -45,7 +45,11 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   const tail=await page.evaluate(()=>readCat().tail)
   await move(tail.x,tail.y);await page.mouse.down();await move(962,310);await page.waitForTimeout(470)
   assert.ok(await page.evaluate(()=>readCat().bend>.7))
-  await move(615,300);assert.equal(await page.evaluate(()=>readCat().region),'back')
+  for(const [X,Y] of [[721,118],[735,496],[615,300]]){
+   await move(X,Y);await page.waitForTimeout(230)
+   const s=await scene()
+   assert.equal(s.region,'tail');assert.deepEqual(s.root,{x:686,y:303});assert.ok(s.segments)
+  }
   await page.mouse.up();await page.waitForTimeout(500)
  }
  // Actual coat compositing timings, rather than the duration of the Playwright click.
@@ -77,10 +81,7 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   await page.mouse.up();await page.locator('#force').click()
  }
  if(name==='desktop'){
-  assert.equal((await scene()).tucked,true)
-  await page.waitForFunction(()=>readCat().tucked&&readCat().tip.x<595)
-  await page.locator('#curl').click()
-  await page.waitForFunction(()=>readCat().tip.x>740)
+  assert.equal(await page.locator('#curl').count(),0)
   await page.locator('#orbit').click()
   await page.waitForFunction(()=>readCat().orbit)
   await page.screenshot({path:'screenshots/orbit.jpg',quality:80})
@@ -90,7 +91,7 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   await page.waitForFunction(()=>readCat().region==='head'&&readCat().head>.04)
   await page.mouse.up()
   await page.mouse.move(120,158);await page.mouse.down();await page.mouse.move(255,137,{steps:6});await page.mouse.up()
-  assert.ok((await scene()).yaw>0)
+  assert.notEqual((await scene()).yaw,shot.yaw)
   await page.locator('#orbit').click()
   await page.mouse.move(100,125);await page.mouse.down();await page.mouse.move(200,127);await page.mouse.up()
   assert.equal((await scene()).orbit,true)
