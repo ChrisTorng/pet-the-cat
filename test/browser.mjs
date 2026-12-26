@@ -29,7 +29,7 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  if(name==='compact'){
   await page.locator('#menu').click()
   await page.locator('#size').press('End')
-  await page.screenshot({path:'screenshots/panel.jpg'})
+  await page.waitForTimeout(330);await checkLayout();await page.screenshot({path:'screenshots/panel.jpg'})
   await page.locator('#size').press('Home')
   await page.locator('#size').evaluate(e=>{e.value=1;e.dispatchEvent(new Event('input'))})
   await page.locator('#menu').click()
@@ -77,7 +77,7 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   await page.mouse.up();await page.locator('#force').click()
  }
  if(name==='desktop'){
-  await page.locator('#curl').click()
+  assert.equal((await scene()).tucked,true)
   await page.waitForFunction(()=>readCat().tucked&&readCat().tip.x<595)
   await page.locator('#curl').click()
   await page.waitForFunction(()=>readCat().tip.x>740)
@@ -86,6 +86,9 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   await page.screenshot({path:'screenshots/orbit.jpg',quality:80})
   await page.mouse.move(120,158);await page.mouse.down();await page.mouse.move(255,137,{steps:6});await page.mouse.up()
   assert.ok((await scene()).yaw>0)
+  await page.locator('#orbit').click()
+  await page.mouse.move(100,125);await page.mouse.down();await page.mouse.move(200,127);await page.mouse.up()
+  assert.equal((await scene()).orbit,true)
   await page.locator('#orbit').click()
  }
  await page.locator('#menu').click()

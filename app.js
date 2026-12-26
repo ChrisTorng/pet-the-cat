@@ -183,11 +183,17 @@ function comb(X,Y,dir,amount){
   groom.set(k,{xx,py,dir,strength:Math.min(1,(old?.strength||0)*.77+w)})
  }
 }
-function drawComb(dt){
+function drawComb(dt,mesh=false){
  for(const [k,g] of groom){
   const {xx,py,dir}=g,normal=(py-spine(xx))*.004,against=(1-cos(dir-normal))*.5
-  g.strength*=exp(-dt*(against?.69:1.7))
+  g.strength*=exp(-dt*(1.7-1.05*against))
   if(g.strength<.045){groom.delete(k);continue}
+  if(mesh){
+   const yy=303+(py-303)*settings.build,r=radius(xx),z=105+Math.min(1,r/98)*110*sqrt(Math.max(0,1-((py-spine(xx))/r)**2))
+   const p=project(xx,yy,z),q=pick(p[0]-17,p[1]-227)
+   if(!q||hypot(q.x-xx,q.y-yy)>44)continue
+   ctx.save();ctx.translate(p[0]-17,p[1]-227);ctx.scale(1,sin(pitch));ctx.rotate(yaw);ctx.translate(-xx,-py)
+  }
   const r=seeded(k),a=g.strength
   ctx.globalAlpha=a*(.22+against*.36)
   const dx=cos(dir),dy=sin(dir)
@@ -197,11 +203,12 @@ function drawComb(dt){
    ctx.quadraticCurveTo(X+6,Y+normal*6,X+L*lerp(1,dx,a),Y+L*lerp(normal,dy,a)+r()*3-1.5)
    ctx.strokeStyle=j%2?'#fff3db':'#40220e';ctx.lineWidth=.55+r()*.5;ctx.stroke()
   }
+  if(mesh)ctx.restore()
  }
  ctx.globalAlpha=1
 }
 
-let touch=false,tailGrab=false,swish=0,holdStart=0
+let direct3D=null,touch=false,tailGrab=false,swish=0,holdStart=0
 function hit(X,Y){
  if(X<232&&X>120&&Math.abs(Y-303)<121*settings.build)return 'head'
  if(Math.abs(Y-spine(X))<radius(X)*settings.build+5&&X>97&&X<734)return X<285?'head':'back'
@@ -242,7 +249,11 @@ function point(e,start=false){
  let [X,Y]=coords(e),part
  if(orbit){
   const p=pick(X,Y)
-  if(p){X=p.x;Y=p.y;part=p.part}
+  direct3D=[X,Y]
+  if(tailGrab&&p?.part!=='back'){
+   const d=(Y-313-67*cos(pitch))/sin(pitch),u=X-523
+   X=523+u*cos(yaw)+d*sin(yaw);Y=313-u*sin(yaw)+d*cos(yaw);part='tail'
+  }else if(p){X=p.x;Y=p.y;part=p.part}
   else part=null
  }else part=hit(X,Y)
  if(start&&!part){
@@ -266,6 +277,7 @@ function begin(e){
 canvas.onpointerdown=e=>{if(begin(e))point(e,true)}
 canvas.onpointermove=e=>{if(!fromPad&&(e.pointerType==='mouse'||id===e.pointerId))point(e)}
 function stop(){
+ if(fromPad||key)direct3D=null
  region=null;id=null;key=null;drag=null;fromPad=false;tailGrab=false;swish=0
  pad.classList.remove('active')
  if(expanded)later(600)
@@ -309,7 +321,7 @@ function drawTail(t,dt){
  let X=root.x,Y=root.y
  for(let i=0;i<54;i++){
   const u=i/53,a=(-.28+2.99*u*u+.29*sin(t*1.85-3*u)*u+.15*sin(t*3)*u**4)*(1-straight)+tilt
-  next.push(tucked&&!held?{x:680+62*sin(PI*u)-153*u**3,y:305+89*sin(u*2.4)}:{x:X,y:Y})
+  next.push(tucked&&!held?{x:677+43*sin(PI*u)-150*u**3,y:305+61*sin(u*2.4)}:{x:X,y:Y})
   X+=cos(a)*6;Y+=sin(a)*6
  }
  if(held){
@@ -336,7 +348,7 @@ function drawTail(t,dt){
 
 function ear(sign,t,tilt){
  ctx.save();ctx.translate(193,302+sign*63+tilt*45);ctx.scale(1,sign)
- ctx.rotate(.15+tilt*2+.16*bell((sin(.9*t+sign)-.97)*46))
+ ctx.rotate(.15+tilt*3.6+.16*bell((sin(.9*t+sign)-.97)*46))
  const [,base,light,dark]=coats[settings.coat]
  const path='M-42 -16 Q-75 39 -63 60 Q-54 73 10 22 Q19 9 16 3 Q-13 3 -42 -16'
  spot(ctx,-12,-2,69,50,'#30191390')
@@ -352,7 +364,7 @@ function ear(sign,t,tilt){
 function drawHand(X,Y,alpha,depth){
  const c=ctx;c.save();c.translate(X,Y);c.rotate(-angle);c.globalAlpha=alpha
  const mobile=angle||touch||vh<510
- const side=angle?Y>313:X<523
+ const side=angle||X<523
  const s=mobile?.88:1.02
  c.scale(s,s)
  c.rotate(mobile?(side?-1.36:1.36):-.34+clamp((X-510)/1800,-.19,.2))
@@ -452,9 +464,9 @@ function render3D(t,depth,tilt){
  const [,base,light,dark]=coats[settings.coat]
  grid(84,52,(u,v)=>{
   const X=416-317*cos(u*PI),a=v*2*PI,r=radius(X),Y=spine(X)+r*build*cos(a)
-  const head=X<276,h=head?99:112+sin(t*1.93)*2*bell((X-370)/116)
+  const head=X<276,neck=clamp((301-X)/77,0,1),h=112-13*neck+sin(t*1.93)*2*bell((X-370)/116)
   const press=depth*bell((X-hand.x)/72)*bell((Y-hand.y)/75)*(head?9:24)
-  const Z=105+(head?15:0)+sin(a)*h*Math.min(1,r/98)-press*Math.max(0,sin(a))+tilt*70*bell((X-176)/78)
+  const Z=105+15*neck+sin(a)*h*Math.min(1,r/98)-press*Math.max(0,sin(a))+tilt*70*bell((X-176)/78)
   return vertex(X,Y,Math.max(9,Z),2*clamp(X,110,720),2*(spine(X)-133+.87*r*cos(a)),lamp(-cos(u*PI)*.48,cos(a),sin(a)),code(X,Y,head?0:1))
  },0)
  grid(53,18,(u,v,i)=>{
@@ -464,17 +476,20 @@ function render3D(t,depth,tilt){
  },1)
  const dz=tilt*7
  for(const j of [-1,1]){
-  ball(186,303+j*66,37,94,34,32,base)
+  ball(191,303+j*66,40,87,34,36,base)
+  ball(123,303+j*66,31,36,32,27,light)
+  for(let n=-1;n<=1;n++)ball(98,303+j*66+n*15,25,14,10,15,light)
   ball(573,303+j*86*build,58,102,43,51,base,1)
   ball(113,303+j*19,97+dz,32,27,24,light)
-  ball(113,303+j*39,144+dz,12,14,Math.max(2,12-90*tilt),dark)
-  ball(104,303+j*40,144+dz,6,6,Math.max(1,10-86*tilt),'#261f18')
-  if(tilt<.045)ball(99,302+j*41,149+dz,2.7,3,3,'#fff3dc')
+  ball(115,303+j*44,144+dz,16,19,Math.max(2,16-140*tilt),dark)
+  ball(104,303+j*44,144+dz,9,15,Math.max(1,13-130*tilt),'#98a04f')
+  ball(99,303+j*44,144+dz,7,7,Math.max(1,12-120*tilt),'#261f18')
+  if(tilt<.045)ball(92,302+j*45,149+dz,2.7,3,3,'#fff3dc')
   grid(10,24,(u,v)=>{
    const a=v*PI*2,r=1-u
-   return vertex(194-22*u+32*r*cos(a),303+j*(58+39*u+37*r*sin(a)),176+79*u+dz,0,0,lamp(cos(a),j*sin(a),.32),code(187,303+j*66,0))
+   return vertex(194-22*u+32*r*cos(a),303+j*(58+39*u+37*r*sin(a)),176+85*u+dz+tilt*120*u,0,0,lamp(cos(a),j*sin(a),.32),code(187,303+j*66,0))
   },paint(base))
-  const points=[[164,44,188],[169,88,183],[168,95,243]].map(([X,Y,Z])=>vertex(X,303+j*Y,Z+dz,0,0,1,code(180,303,0)))
+  const points=[[159,42,192],[161,86,188],[168,95,250+tilt*120]].map(([X,Y,Z])=>vertex(X,303+j*Y,Z+dz,0,0,1,code(180,303,0)))
   triangle(...points,paint('#b87667'))
  }
  ball(82,303,112+dz,9,12,7,'#ab645e')
@@ -510,7 +525,7 @@ function frame(now){
  ctx.scale(dpr,dpr);ctx.translate(ox,oy);ctx.rotate(angle)
  ctx.scale(scale*settings.size,scale*settings.size);ctx.translate(-523,-313)
  drawTail(t,dt)
- if(orbit)render3D(t,depth,tilt)
+ if(orbit){render3D(t,depth,tilt);drawComb(dt,true)}
  else {
  ctx.save();ctx.translate(0,303);ctx.scale(1,settings.build);ctx.translate(0,-303)
  spot(ctx,435,328,402,169,'#482b1be0')
@@ -526,7 +541,7 @@ function frame(now){
   const spread=clamp(.46+.15*sin(t*1.65)+5*tilt+.18*mood,0,1)
   for(let i=0;i<6;i++){
    const X=107+i*1.3,Y=303+j*(21+i*2.6)+tilt*40
-   const reach=lerp(110-i*3,22+i*10,spread),fan=lerp(68,123+i*5,spread)
+   const reach=lerp(110-i*3,22+i*10,spread),fan=lerp(64,108+i*4,spread)
    ctx.beginPath();ctx.moveTo(X,Y);ctx.quadraticCurveTo(X-20+19*i/6,Y+j*56,X+reach,Y+j*fan)
    ctx.strokeStyle='#fff9e9bc';ctx.lineWidth=.88;ctx.stroke()
   }
@@ -539,7 +554,7 @@ function frame(now){
  ctx.restore()
  }
  if(hand.alpha>.01){
-  const [hx,hy]=orbit?projectHand:[hand.x,hand.y]
+  const [hx,hy]=orbit?(direct3D&&!key&&!fromPad?direct3D:projectHand):[hand.x,hand.y]
   drawHand(hx,hy+depth*5,hand.alpha,depth)
  }
  if(settings.night){
