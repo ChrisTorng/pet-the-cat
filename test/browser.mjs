@@ -81,6 +81,8 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   await touch('touchMove',ox+130,oy-50)
   await touch('touchEnd')
   assert.ok((await scene()).orbit&&(await scene()).pitch>2.6)
+  await page.waitForTimeout(350)
+  await page.screenshot({path:'screenshots/side-view.jpg',quality:80})
   await page.locator('#orbit').click()
  }
  await page.locator('canvas').focus();await page.keyboard.down('Space');await page.waitForTimeout(950);await page.keyboard.up('Space');assert.equal(await page.locator('#hint').evaluate(e=>e.classList.contains('used')),true);
@@ -117,4 +119,4 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  await page.screenshot({path:'screenshots/'+name+'-night.jpg',type:'jpeg',quality:78});assert.deepEqual(errors,[]);await page.close();console.log(name+' passed');
 }
 await browser.close();
-for(const name of ['panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
+for(const name of ['side-view','panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}

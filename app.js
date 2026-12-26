@@ -689,8 +689,8 @@ function render3D(t,depth,tilt){
   grid(12,14,(u,v)=>pinna(.22+.64*u,PI+(v-.5)*1.75*sin(PI*u)**.36,true),paint('#ce8773'))
  }
  const jaw=snap?sin(PI*snap/.52):0
- ball(106,303,79+dz-jaw*10,22,25,10+jaw*11,'#492120')
- ball(107,303,75+dz-jaw*22,23,27,10,light)
+ if(jaw>.02)ball(106,303,79+dz-jaw*10,18+jaw*4,24,2+jaw*19,'#492120')
+ ball(109,303,85+dz-jaw*32,23,26,12,light)
  ball(82,303,112+dz,8,12,7,'#ad625a')
  ground(P,Q)
  vc.putImageData(pixels,0,0);ctx.drawImage(view,-17,-227)
