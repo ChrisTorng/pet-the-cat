@@ -411,12 +411,12 @@ function turn(e){
 let earDrag=null
 const ears=[{x:0,y:0},{x:0,y:0}]
 
-function point(e,start=false){
+function point(e,start=false,initial=null){
  if(id!==null&&id!==e.pointerId)return
  if(drag){turn(e);return}
  let [X,Y]=coords(e),part
  const keep=feature==='whisker'&&hypot(X-lastU,Y-lastV)<52&&hypot(X-whiskerX,Y-whiskerY)<151
- const w=keep?{j:side}:feeler(X,Y),p=orbit?pick(X,Y):null
+ const w=keep?{j:side}:feeler(X,Y),p=initial||(orbit?pick(X,Y):null)
  const edge=start&&!w&&project&&(!p||p.part==='rump')?nearTail(X,Y):null
  if(orbit)direct3D=[X,Y]
  if(tailGrab||edge||start&&p?.part==='tail'){
@@ -498,7 +498,7 @@ canvas.onpointerdown=e=>{
   }
  }
  if(!pinch&&begin(e)){
-  if(touch)touchDelay={e,timer:setTimeout(()=>activateTouch(),80)}
+  if(touch)touchDelay={e,hit:pick(...coords(e)),timer:setTimeout(()=>activateTouch(),80)}
   else point(e,true)
  }
 }
@@ -506,7 +506,7 @@ function activateTouch(){
  if(!touchDelay)return
  const pending=touchDelay
  clearTimeout(pending.timer);touchDelay=null
- if(!pinch&&id===pending.e.pointerId)point(pending.e,true)
+ if(!pinch&&id===pending.e.pointerId)point(pending.e,true,pending.hit)
 }
 canvas.onpointermove=e=>{
  if(expanded&&id===null)return

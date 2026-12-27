@@ -48,4 +48,4 @@ nav button{padding:0 10px;height:35px}
 #zoom{width:62px;padding:0}
 @media(max-height:500px) and (min-width:620px){nav{left:auto;right:10px;transform:none;top:var(--top)}header{left:10px;transform:none}}
 @media(max-width:370px){button{padding:0 7px}nav button{padding:0 8px}}
-body.vertical #pad span:last-child{writing-mode:vertical-rl!important;letter-spacing:.22em}
+body.vertical #pad span:last-child{writing-mode:vertical-rl;letter-spacing:.22em}

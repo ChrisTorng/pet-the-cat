@@ -6,7 +6,7 @@ fs.mkdirSync('screenshots',{recursive:true});
 async function testPreview(browser){
  const page=await browser.newPage({viewport:{width:390,height:740},hasTouch:true})
  const errors=[]
- page.on('pageerror',e=>errors.push(e.message))
+ page.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.stack)})
  await page.route('**/preview/app.js*',async route=>{
   const response=await route.fetch()
   await route.fulfill({response,body:await response.text()+`
@@ -50,8 +50,8 @@ async function testPreview(browser){
   const p=await point(name)
   assert.ok(p,name)
   await send('touchStart',p)
-  await page.waitForTimeout(160)
-  assert.equal((await state()).region,name)
+  await page.waitForFunction(()=>inspectCat().region!==null,null,{timeout:1800}).catch(()=>console.log('CONTACT',p,errors))
+  assert.equal((await state()).region,name,JSON.stringify([p,await state(),errors]))
   await send('touchEnd')
  }
  const start=await state(),p={x:175,y:355},q={x:245,y:355}
@@ -115,7 +115,7 @@ async function testPreview(browser){
 await testPreview(browser)
 
 for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390,844,true],['landscape',844,390,true],['small-mobile',320,640,true],['compact',355,579,true]]){
- const page=await browser.newPage({viewport:{width,height},hasTouch:touch,deviceScaleFactor:1});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const page=await browser.newPage({viewport:{width,height},hasTouch:touch,deviceScaleFactor:1});const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.stack)});
  await page.route('**/app.js*',async route=>{
   const response=await route.fetch()
   await route.fulfill({response,body:(await response.text()).replace('ctx.fillStyle=matPattern','window.floorMatrix=ctx.getTransform();ctx.fillStyle=matPattern')+'\nwindow.readCat=()=>({region,pitch,feature,closed,fan,whiskers,flick,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle,expanded,orbit,deep,yaw,fromPad,root:tail[0],segments:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),tip:tail[53],groom:groom.size,upper,lower,left,right,head:lean.x,sample:orbit&&project?project(185,303,210):null})'})
