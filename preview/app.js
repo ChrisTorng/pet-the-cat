@@ -95,7 +95,7 @@ function field(tail){
   const long=settings.long,roots=long?longRoots:shortRoots
   for(let i=1;i<=count;i++){
    let A=a,B=d,t=0,m=0
-   if(type==='tabby'||type==='long'&&id!==10){t=stripe[i]*(long?.72:1);m=clamp((edge[i]-.61)*1.2,0,.64)}
+   if(type==='tabby'||type==='long'&&id!==10){t=stripe[i]*(long?.89:1);m=clamp((edge[i]-.61)*1.2,0,.64)}
    else if(type==='calico'){A=ink;B=russet;t=clamp(patch[i]*2+.4,0,1);if(id===4)m=white[i]}
    else if(type==='point'||id===10)t=point[i]
    else if(type==='tux')m=clamp((edge[i]-.79)*9,0,1)
@@ -103,7 +103,7 @@ function field(tail){
    for(let j=0;j<3;j++)packed|=clamp(lerp(lerp(A[j],B[j],t),cream[j],m)*light[i],0,255)<<(8*j)
    colors[i]=packed
   }
-  for(let n=0;n<roots.length;n++)out[n]=colors[roots[n]]
+  for(let n=0;n<roots.length;n++)out[n]=colors[long&&!tail&&n%b.width<454?shortRoots[n]:roots[n]]
   c.putImageData(pixels,0,0)
   // Fine guard hairs follow the local coat, including the whorl behind the ears.
   const noise=seeded(431)
@@ -184,11 +184,10 @@ function show(open){
  expanded=open;panel.inert=!open
  $('menu').setAttribute('aria-expanded',open);clearTimeout(timer);layout()
 }
-function later(ms=2600){clearTimeout(timer);timer=setTimeout(()=>{if(!panel.matches(':focus-within')||!panel.matches(':focus-visible')&&!panel.querySelector(':focus-visible'))show(false)},ms)}
-$('menu').onclick=()=>{show(!expanded);if(expanded)later(4500)}
-panel.onpointerdown=()=>clearTimeout(timer)
-panel.onpointerup=panel.onpointercancel=panel.oninput=()=>later(3800)
-panel.onfocusout=()=>later()
+function pinPanel(){clearTimeout(timer)}
+$('menu').onclick=()=>show(!expanded)
+panel.onpointerenter=panel.onpointerdown=panel.onfocusin=pinPanel
+
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){show(false);$('menu').focus()}})
 $('force').onclick=()=>{deep=!deep;$('force').setAttribute('aria-pressed',deep);$('force').textContent=deep?'深揉':'輕撫'}
 function resize(){
@@ -200,7 +199,7 @@ new ResizeObserver(resize).observe(canvas);resize()
 const hand={x:450,y:300,alpha:0},force={x:0,v:0},bend={x:0,v:0},lift={x:0,v:0},lean={x:0,v:0}
 let x=450,y=300,id=null,region=null,last=performance.now(),moved=-1000,mood=0,key=null,pressure=0,tail=[],traces=[]
 
-later(1700)
+timer=setTimeout(()=>show(false),1700)
 new ResizeObserver(layout).observe(panel)
 const groom=new Map()
 function comb(X,Y,dir,amount){
@@ -243,6 +242,7 @@ function groomSurface(dt){
  for(let i=0;i<strands;i+=8){
   const x=roots[i],y=roots[i+1],z=roots[i+2],index=Math.round(y)*1080+Math.round(x)
   if(Math.abs(zbuf[index]-z)>3.5||!rgba[index])continue
+  if((ids[index]&2047)<165&&(ids[index]>>>22)===0)continue
   const seed=roots[i+7]<0?i*31337:roots[i+7]
   const u=x-540,v=(y-540)*P+z*Q
   const X=523+u*C+v*S,Y=313-u*S+v*C
@@ -257,7 +257,7 @@ function groomSurface(dt){
    tx=lerp(tx,cos(g.dir+yaw),a);ty=lerp(ty,sin(g.dir+yaw)*P,a)
    lift+=against*.66
   }
-  const length=(settings.long?20:7)*(.5+(seed>>8&255)/420)*(X<232?.43:1)*(1+against*.6)
+  const length=(settings.long?20:7)*(.5+(seed>>8&255)/420)*(X<236?(settings.long?.19:.43):1)*(1+against*.6)
   const dx=tx+jitter*roots[i+5]+lift*(roots[i+4]*roots[i+5]-roots[i+3]*roots[i+6])*(x-540)/600
   const dy=ty+jitter*roots[i+6]-lift*Q
   const col=rgba[index],shade=(seed>>16&31)-14
@@ -303,11 +303,17 @@ function coords(e){
 }
 // Contact state is in cat coordinates, even when the screen is vertical.
 let surfaceZ=205,whiskers=[],feature='',side=1,closed=0,stress=0,warning=0,snap=0,rest=0,turnHead=0,aimSide=1,notice=0
+let idleTime=0,glance=0,stretch=0
 const flick=[0,0],fan=[0,0]
 function message(label,duration){
  $('hint').textContent=label;$('hint').classList.remove('used');notice=duration
 }
 function react(dt,contact,weight){
+ idleTime=contact||drag||pinch||id!==null?0:idleTime+dt
+ const phase=idleTime%17
+ const look=bell((phase-6.5)/1.15)-.75*bell((phase-12)/1.45)
+ glance=lerp(glance,.27*look,1-exp(-dt*5))
+ stretch=lerp(stretch,18*bell((phase-9.5)/1.8),1-exp(-dt*4))
  const head=contact&&region==='head'
  closed=lerp(closed,head&&stress<.68?1:0,1-exp(-dt*(head?9:4)))
  for(let j=0;j<2;j++){
@@ -345,7 +351,7 @@ function feeler(X,Y){
  return whiskers.find(w=>hypot(w.X-X,w.Y-Y)<reach)
 }
 function nearTail(X,Y){
- const margin=clamp(13/(scale*settings.size),10,32)
+ const margin=clamp(18/(scale*settings.size),14,39)
  let nearest=null,best=Infinity
  for(let i=13;i<tail.length;i++){
   const p=tail[i],q=orbit?project(p.x,p.y,tailHeight(i/53)):null
@@ -354,20 +360,44 @@ function nearTail(X,Y){
   // Disallow grabbing through the middle of the torso.
   const edge=orbit?!pick(X,Y)||!pick(X,Y+margin)||!pick(X,Y-margin)||!pick(X+margin,Y)||!pick(X-margin,Y):
    X>725-margin||Math.abs(Y-spine(X))>radius(X)*settings.build-margin
-  if(edge){nearest=p;best=dist}
+  if(edge&&(!pick(X,Y)||dist<margin+18)){nearest=p;best=dist}
  }
  return nearest
 }
-function whisker(A,B,E,j){
- ctx.beginPath();ctx.moveTo(...A);ctx.quadraticCurveTo(...B,...E)
- ctx.strokeStyle='#56331b63';ctx.lineWidth=2;ctx.stroke();ctx.strokeStyle='#fff9e9ed';ctx.lineWidth=1.2;ctx.stroke()
- for(let n=3;n<=16;n++){
-  const t=n/16,s=1-t
-  whiskers.push({X:s*s*A[0]+2*s*t*B[0]+t*t*E[0],Y:s*s*A[1]+2*s*t*B[1]+t*t*E[1],j})
+const whiskerSet=[113,987].map(seed=>{
+ const random=seeded(seed)
+ return Array.from({length:10},(_,i)=>({
+  base:random()*6,root:14+random()*13,h:94+i*1.64+random()*3,
+  rise:i*4.1-10+random()*8,drop:8+random()*19,bend:random()*21-11,
+  length:.48+random()*.42+.24*sin(i*PI/10),weight:.7+random()*.58
+ }))
+})
+function whisker(A,B,E,j,width){
+ let last=false,prevX=0,prevY=0
+ for(let n=0;n<=48;n++){
+  const t=n/48,s=1-t
+  const x=s*s*A[0]+2*s*t*B[0]+t*t*E[0],y=s*s*A[1]+2*s*t*B[1]+t*t*E[1]
+  const z=s*s*A[2]+2*s*t*B[2]+t*t*E[2]
+  const visible=z+1.5>=zbuf[Math.round(y)*1080+Math.round(x)]
+  if(visible&&n>6&&n%3===0)whiskers.push({X:x-17,Y:y-227,j})
+  if(n%12===0||!visible){
+   if(last)ctx.stroke()
+   ctx.beginPath()
+   ctx.lineWidth=width*(1.25-.8*t)
+   ctx.strokeStyle='rgba(255,249,233,'+(.93-.48*t)+')'
+  }
+  if(visible){
+   if(!last)ctx.moveTo(x-17,y-227)
+   else if(n%12===0){ctx.moveTo(prevX,prevY);ctx.lineTo(x-17,y-227)}
+   else ctx.lineTo(x-17,y-227)
+  }
+  last=visible;prevX=x-17;prevY=y-227
  }
+ if(last)ctx.stroke()
 }
+
 function pose(X,Y,Z){
- const a=turnHead*clamp((321-X)/106,0,1),u=X-222,v=Y-303
+ const a=(turnHead+glance)*clamp((321-X)/106,0,1),u=X-222,v=Y-303
  return [222+u*cos(a)-v*sin(a),303+u*sin(a)+v*cos(a),Z+Math.abs(a)*12]
 }
 function turn(e){
@@ -387,7 +417,7 @@ function point(e,start=false){
  let [X,Y]=coords(e),part
  const keep=feature==='whisker'&&hypot(X-lastU,Y-lastV)<52&&hypot(X-whiskerX,Y-whiskerY)<151
  const w=keep?{j:side}:feeler(X,Y),p=orbit?pick(X,Y):null
- const edge=start&&!w&&!p&&project?nearTail(X,Y):null
+ const edge=start&&!w&&project&&(!p||p.part==='rump')?nearTail(X,Y):null
  if(orbit)direct3D=[X,Y]
  if(tailGrab||edge||start&&p?.part==='tail'){
   if(orbit){
@@ -455,6 +485,7 @@ canvas.onwheel=e=>{
  magnify({zoom,panX,panY,x:e.clientX,y:e.clientY},exp(-e.deltaY*.0017))
 }
 canvas.onpointerdown=e=>{
+ if(expanded){show(false);stop();return}
  if(e.pointerType==='touch'){
   touches.set(e.pointerId,{x:e.clientX,y:e.clientY})
   canvas.setPointerCapture(e.pointerId)
@@ -478,6 +509,7 @@ function activateTouch(){
  if(!pinch&&id===pending.e.pointerId)point(pending.e,true)
 }
 canvas.onpointermove=e=>{
+ if(expanded&&id===null)return
  if(touches.has(e.pointerId))touches.set(e.pointerId,{x:e.clientX,y:e.clientY})
  if(pinch){if(touches.size===2)magnify(pinch,pair().d/pinch.d);return}
  if(touchDelay&&id===e.pointerId){
@@ -497,11 +529,11 @@ canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
 
 function stop(){
  if(touchDelay){clearTimeout(touchDelay.timer);touchDelay=null}
- feature=""
+ feature="";pull=null
  direct3D=null;earDrag=null
  region=null;id=null;key=null;drag=null;fromPad=false;tailGrab=false;swish=0
  pad.classList.remove('active')
- if(expanded)later(600)
+
 }
 function slide(u,v=.5){
  const spot=pad.querySelector('i')
@@ -513,12 +545,29 @@ function slide(u,v=.5){
   if(p)target(p.x,p.y,true,.5,'tail')
  }
 }
-function padMove(e){
+function padMove(e,start=false){
  if(!fromPad||id!==e.pointerId)return
  const b=pad.getBoundingClientRect(),u=clamp((e.clientX-b.left)/b.width,0,1),v=clamp((e.clientY-b.top)/b.height,0,1)
- slide(vertical?v:u,vertical?u:v)
+ const along=vertical?v:u
+ if(start===true&&along>=.87&&tail.length){
+  const tip=tail[53]
+  pull={x:e.clientX,y:e.clientY,tx:tip.x,ty:tip.y}
+  takeTail(tip.x,tip.y,tip);tailMoved=false
+ }
+ if(pull){
+  const dx=e.clientX-pull.x,dy=e.clientY-pull.y
+  const progress=clamp(hypot(dx,dy)/95,0,1)
+  tailMoved=progress>.03
+  const a=clamp((vertical?-dx:dy)*.009,-1,1)
+  target(lerp(pull.tx,rump.x+309*cos(a),progress),lerp(pull.ty,rump.y+309*sin(a),progress),true,.5,'tail')
+  pad.classList.add('active')
+  const spot=pad.querySelector('i')
+  spot.style.left=(vertical?.5:u)*100+'%';spot.style.top=(vertical?v:.5)*100+'%'
+  return
+ }
+ slide(along,vertical?u:v)
 }
-pad.onpointerdown=e=>{if(begin(e)){fromPad=true;padMove(e)}}
+pad.onpointerdown=e=>{if(begin(e)){fromPad=true;padMove(e,true)}}
 pad.onpointermove=padMove
 pad.onkeydown=e=>{
  if(!e.key.startsWith('Arrow'))return
@@ -534,7 +583,7 @@ window.onkeydown=e=>{
 }
 window.onkeyup=e=>{if(key===e.code)stop()}
 const rump={x:686,y:303},link=5.8
-let tailMoved=false,tailStartX=0,tailStartY=0
+let pull=null,tailMoved=false,tailStartX=0,tailStartY=0
 let grasp=53,offsetX=0,offsetY=0,sideSign=1
 const arcs=Array.from({length:53},(_,i)=>-.28+2.99*(i/53)**2)
 const deltaAngle=a=>atan2(sin(a),cos(a))
@@ -560,6 +609,13 @@ function drawTail(t,dt){
  tail=[{...rump}]
  for(let i=0;i<53;i++){
   const u=i/53
+  if(!held&&idleTime>3.8&&region!=='tail'&&!drag&&!pinch){
+   const phase=idleTime-3.8
+   const sweep=.98*sin(phase*.49)+.29*sin(phase*.83)
+   const curl=1.85*sin(phase*.38+1.1)*u*u
+   const desired=sweep+curl+.15*sin(phase*1.17-3*u)
+   arcs[i]+=deltaAngle(desired-arcs[i])*(1-exp(-dt*(1.28-.4*u)))
+  }
   if(held){
    const tuck=sideSign*(.14+2.98*clamp((i-3)/35,0,1))
    const aim=heading+sideSign*(1-straight)*(i/n-.5)*2.6
@@ -601,40 +657,86 @@ function drawTail(t,dt){
 }
 function tailHeight(u){return 31-8*u+(settings.long?8:0)+88*bell(u/.23)}
 
+// Independent depth target so the fingers cannot occlude the cat's picking buffer.
+const glove=surface(448,800),gc=glove.getContext('2d'),handPixels=gc.createImageData(448,800)
+const handColors=new Uint32Array(handPixels.data.buffer),handDepth=new Float32Array(handColors.length)
+let wristAngle=-.4,wristRoll=0
 function drawHand(X,Y,alpha,depth){
- const c=ctx;c.save();c.translate(X,Y);c.rotate(-angle);c.globalAlpha=alpha
  const mobile=vertical||touch||vh<510
- const side=vertical||X<523
- const s=Math.min(mobile?.80:1,1.12/(scale*settings.size))
- c.scale(s,s)
- c.rotate(mobile?(side?-1.36:1.36):-.34+clamp((X-510)/1800,-.19,.2))
- c.translate(0,deep?48:61)
- spot(c,4,27,89,126,'#38191170')
- const skin=gradient(c,-59,0,56,0,'#b67555','#e5a986','#f5c7a6','#eab597','#bf8062')
- fill(c,'M-29 86 Q-53 57 -52 -2 Q-52 -24 -22 -27 L36 -15 Q59 -8 45 57 L42 93 Q47 133 50 175 L-31 175 Q-20 110 -29 86',skin)
- for(const [X,Y,len,w,a] of [[-37,-4,62,11,-.21],[-12,-10,70,11,-.06],[12,-6,63,10,.06],[34,3,49,9,.18],[-34,48,62,12,-.9]]){
-  c.save();c.translate(X,Y);c.rotate(a*(1.13-depth*.38))
-  const L=len-(deep?19:8)*depth
-  spot(c,5,-L*.5,w*1.8,L*.73,'#3d1d1680')
-  const curl=3+depth*(deep?13:7)
-  const digit=gradient(c,-w-4,0,w,0,'#c4876a','#f4c6a4','#edb795','#bd8063')
-  line(c,'M0 4 Q3 '+(-L*.57)+' '+(-curl)+' '+(-L),digit,w*1.85)
-  spot(c,-1,4,w*1.4,22,'#efba96ec')
-  line(c,'M-6 '+(-L*.53)+' q5 2 11 -1','#a1684e49',.9)
-  c.translate(-curl,0)
-  spot(c,-1,-L*.46,w,10,'#b96f5450')
-  line(c,'M0 '+(-L+5)+'l0 -6','#f6d2bfce',w*1.26)
-  line(c,'M-4 '+(-L-4)+'q4 -2 8 0','#fff2e5bf',1.5)
-  c.restore()
+ const curl=clamp(depth,0,1.12)
+ const side=clamp((hand.y-303)/116,-1,1)
+ const normal=clamp((surfaceZ-95)/113,0,1)
+ const pitchHand=(1-sin(pitch))*.62*(.4+normal*.6)
+ const aim=(mobile?-1.26:-.47)+.36*side*cos(yaw)+.24*sin(yaw)+.14*(X-523)/370
+ wristAngle+=.22*deltaAngle(aim-wristAngle)
+ wristRoll+=.2*(.15+.44*side*cos(yaw)+.28*sin(yaw)-wristRoll)
+ const ca=cos(wristRoll),sa=sin(wristRoll),cp=cos(pitchHand),sp=sin(pitchHand)
+ const skin=paint('#efb99a'),nail=paint('#e9a59f'),tip=paint('#ffe5cf'),cuff=paint('#849d9e')
+ handColors.fill(0);handDepth.fill(-9999)
+ function vert(x,y,z,nx,ny,nz,tone=1){
+  const h=z*ca+x*sa,light=clamp(.8+.22*nz-.16*nx-.06*ny+.08*(nz*ca+nx*sa),.52,1.14)
+  return [224+2*(x*ca-z*sa),136+2*(y*cp+h*sp),h*cp-y*sp,0,0,tone*light,-1]
  }
- spot(c,-4,19,60,63,'#f4c09eff')
- for(let i=-1;i<3;i++)spot(c,i*19-8,28,7,48,'#ffdfbb7c',i*.18)
- fill(c,'M-42 137 Q4 118 57 132 Q80 237 112 456 L272 2550 H-180 L-52 380Z',gradient(c,-43,0,70,0,'#637479','#819293','#9baaa6','#7d9091','#637479'))
- line(c,'M-39 138 Q4 121 55 133','#c3cfca',5)
- line(c,'M-39 156 Q-3 138 56 150','#34474680',3)
- c.restore()
-}
+ function loft(rows,color){
+  grid(rows.length-1,32,(u,v,i)=>{
+   const [y,w,h,z,shift,tone]=rows[i],a=2*PI*v
+   return vert(shift+w*cos(a),y,z+h*sin(a),cos(a),0,sin(a),tone)
+  },color)
+ }
+ const base=57-10*curl
+ loft([[base-10,19,4,8,-2,.89],[base-3,37,11,8,-1,.98],[base+10,43,15,7,-1,1],
+  [base+29,44,17,5,-2,1],[base+53,40,18,4,-2,1],[base+73,33,14,5,0,.98],
+  [base+98,33,16,6,1,.94],[base+138,39,21,6,1,.92],[base+160,40,20,5,0,.8]],skin)
+ loft([[base+106,36,20,5,1,.6],[base+108,41,24,5,1,1.22],[base+113,41,24,5,1,1.05],[base+121,41,23,5,1,.82],[base+124,42,24,5,1,1.1],[base+173,51,31,4,1,1],[base+375,66,40,4,2,1]],cuff)
+ // Three phalanges per digit. The nail shares the distal joint frame.
+ function digit(x,y,z,len,r,fan,bias,thumb=false){
+  const dx=sin(fan),dy=-cos(fan),fx=cos(fan),fy=sin(fan)
+  const poses=[-.21-.19*curl+bias,.12+.37*curl+bias,.28+.7*curl+bias]
+  function location(t){
+   const L=[.44,.32,.24]
+   let a=poses[0],s=0,h=z
+   for(let k=0;k<3&&t>0;k++){
+    a=poses[k]
+    const part=Math.min(t,L[k])*len
+    s+=part*cos(a);h-=part*sin(a);t-=L[k]
+   }
+   return [x+dx*s,y+dy*s,h,a]
+  }
+  function point(t,a,n,light){
+   const [px,py,pz,f]=location(Math.max(0,t))
+   const nx=fx*cos(a)+dx*sin(a)*sin(f),ny=fy*cos(a)+dy*sin(a)*sin(f),nz=sin(a)*cos(f)
+   return vert(px+n*nx,py+n*ny,pz+n*nz,nx,ny,nz,light)
+  }
+  function width(t){
+   return r*(1.03-.23*t+.046*bell((t-.44)/.05)+.03*bell((t-.76)/.04))*sqrt(Math.max(0,1-(Math.max(0,t-.88)/.12)**2))
+  }
+  grid(32,18,(u,v)=>{
+   const crease=.19*bell((u-.47)/.024)+.13*bell((u-.76)/.018)
+   return point(u,v*PI*2,width(u),1-crease-.1*bell(u/.12))
+  },skin)
+  const angle=PI/2+(thumb?-.62:.05)
+  function nailPoint(u,v){
+   const t=.785+.192*u,a=angle+(v-.5)*1.57*(1-Math.abs(2*u-1)**4)**.38
+   return point(t,a,width(t)+.65,1.02+.06*bell((v-.4)/.12))
+  }
+  grid(10,10,(u,v)=>nailPoint(.84*u,v),nail)
+  grid(3,10,(u,v)=>nailPoint(.84+.16*u,v),tip)
+ }
+ digit(-28,base+4,9,60,10.8,-.13-.04*curl,.025)
+ digit(-8,base+2,9,66,10.7,-.04,0)
+ digit(12,base+4,8,61,10,.064,.05)
+ digit(30,base+10,6,49,8.8,.185,.085)
+ digit(-29,base+44,-1,51,12,-.71+.14*curl,.04,true)
+ gc.putImageData(handPixels,0,0)
+ const s=Math.min(mobile?.88:1.08,1.24/(scale*settings.size))
+ ctx.save();ctx.translate(X,Y);ctx.rotate(wristAngle);ctx.scale(s,s);ctx.globalAlpha=alpha
+ spot(ctx,3,36,73,96,'#38191163')
 
+ ctx.drawImage(glove,0,0,448,778,-112,-68,224,389)
+ // Continue the exact sleeve cross-section below the depth tile.
+ ctx.drawImage(glove,0,776,448,2,-112,321,224,1800)
+ ctx.restore()
+}
 
 // Orthographic mesh renderer with a depth and contact buffer for each visible pixel.
 const view=surface(1080,1080),vc=view.getContext('2d'),pixels=vc.createImageData(1080,1080)
@@ -652,24 +754,45 @@ function pick(X,Y){
  return id?{x:id&2047,y:(id>>11)&2047,part:['head','back','tail','head'][id>>>22],ear:(id>>>22)===3,z:104-(Y-313)*cos(pitch)+zbuf[py*1080+px]*sin(pitch)}:null
 }
 function triangle(A,B,C,tex){
+ const isHand=A[6]===-1
+ const target=isHand?handColors:rgba,depths=isHand?handDepth:zbuf
+ const width=isHand?448:1080,height=isHand?800:1080
  const [ax,ay]=A,bx=B[0]-ax,by=B[1]-ay,cx=C[0]-ax,cy=C[1]-ay,D=bx*cy-by*cx
  if(Math.abs(D)<.001)return
- const x0=Math.max(0,Math.ceil(Math.min(ax,B[0],C[0]))),x1=Math.min(1079,Math.max(ax,B[0],C[0]))
- const y0=Math.max(0,Math.ceil(Math.min(ay,B[1],C[1]))),y1=Math.min(1079,Math.max(ay,B[1],C[1]))
+ const x0=Math.max(0,Math.ceil(Math.min(ax,B[0],C[0]))),x1=Math.min(width-1,Math.max(ax,B[0],C[0]))
+ const y0=Math.max(0,Math.ceil(Math.min(ay,B[1],C[1]))),y1=Math.min(height-1,Math.max(ay,B[1],C[1]))
  for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++){
   const b=((i-ax)*cy-(j-ay)*cx)/D,c=((j-ay)*bx-(i-ax)*by)/D,a=1-b-c
   if(a<-.001||b<-.001||c<-.001)continue
-  const n=j*1080+i,z=a*A[2]+b*B[2]+c*C[2]
-  if(z<=zbuf[n])continue
-  zbuf[n]=z;ids[n]=A[6]
+  const n=j*width+i,z=a*A[2]+b*B[2]+c*C[2]
+  if(z<=depths[n])continue
+  depths[n]=z;if(!isHand)ids[n]=A[6]
   let color=tex
   if(tex<2){
    const u=Math.round(a*A[3]+b*B[3]+c*C[3]),v=Math.round(a*A[4]+b*B[4]+c*C[4])
    color=textures[tex][v*(tex?760:1520)+u]
    if(!(color>>>24))color=baseColor
   }
-  const gain=a*A[5]+b*B[5]+c*C[5]
-  rgba[n]=0xff000000|Math.min(255,(color&255)*gain)|(Math.min(255,((color>>8)&255)*gain)<<8)|(Math.min(255,((color>>16)&255)*gain)<<16)
+  let gain=a*A[5]+b*B[5]+c*C[5]
+  if(tex===0&&(A[6]>>>22)===0&&(A[6]&2047)<166){
+   const y=a*A[7]+b*B[7]+c*C[7]-299
+   const dy=Math.abs(y)-38
+   if(Math.abs(dy)<22){
+    const h=a*A[8]+b*B[8]+c*C[8]-eyeZ-.005*dy
+    const arc=Math.max(0,1-(dy/19)**2)**.69
+    const border=arc*(1.95+eyeOpen*13)
+    if(Math.abs(h)<border){
+     color=0x12151c;gain=1
+     if(Math.abs(h)<border-2.1&&Math.abs(dy)<16){
+      const iris=1-.28*h/15-.22*bell((Math.abs(dy)-14)/2.4)
+      color=0x629eab;gain=iris
+      if((dy/(6.7+stress*4))**2+(h/15)**2<1){color=0x151815;gain=1}
+      if((Math.sign(y)*dy+4)**2+(h-5)**2<7){color=0xe6f8ff;gain=1}
+     }
+    }else gain*=1-.18*bell((h-border-1)/3)*arc
+   }
+  }
+  target[n]=0xff000000|Math.min(255,(color&255)*gain)|(Math.min(255,((color>>8)&255)*gain)<<8)|(Math.min(255,((color>>16)&255)*gain)<<16)
  }
 }
 function grid(rows,cols,vertex,tex){
@@ -686,6 +809,7 @@ function grid(rows,cols,vertex,tex){
  }
 }
 function paint(hex){const [r,g,b]=rgb(hex);return r|(g<<8)|(b<<16)}
+let eyeZ=144,eyeOpen=1
 let baseColor
 // Project a woven mat and every contact shadow in the same ground plane (Z=0).
 function makeMat(){
@@ -735,6 +859,7 @@ function render3D(t,depth,tilt,dt){
   revision=settings.coat;baseColor=paint(coats[revision][1])
   textures=[body,brush].map(b=>new Uint32Array(b.getContext('2d').getImageData(0,0,b.width,b.height).data.buffer))
  }
+ eyeZ=140+tilt*50;eyeOpen=clamp(1-closed*1.2-.99*bell((t%5.6-3.1)/.09),0,1)
  strands=0;zbuf.fill(-9999);rgba.fill(0);ids.fill(0)
  const C=cos(yaw),S=sin(yaw),P=sin(pitch),Q=cos(pitch)
  project=(X,Y,Z)=>{
@@ -743,14 +868,18 @@ function render3D(t,depth,tilt,dt){
  }
  const code=(X,Y,part)=>Math.round(X)|(clamp(Math.round(Y),0,2047)<<11)|(part<<22)
  const partIsHead=id=>(id>>>22)===0||(id>>>22)===3
- const vertex=(X,Y,Z,u,v,l,id)=>{const p=X<321&&partIsHead(id)?project(...pose(X,Y,Z)):project(X,Y,Z);p.push(u,v,l,id);return p}
- const lamp=(a,b,c)=>.74+.32*c-.19*a-.11*b+.13*(b*C+a*S)
+ const vertex=(X,Y,Z,u,v,l,id)=>{const p=X<321&&partIsHead(id)?project(...pose(X,Y,Z)):project(X,Y,Z);p.push(u,v,l,id,Y,Z);return p}
+ const lamp=(a,b,c)=>{
+  const light=-.43*a-.35*b+.83*c
+  const rim=1-clamp((b*C+a*S)*Q+c*P,0,1)
+  return .65+.35*clamp(light+.22,0,1)+.14*c+.095*rim**3
+ }
  const build=settings.build
  function ball(X,Y,Z,rx,ry,rz,color,part=0){
   grid(16,28,(u,v)=>{
    const a=cos(u*PI),b=sin(u*PI)*cos(v*2*PI),c=sin(u*PI)*sin(v*2*PI)
    const press=part===1?indent(X+rx*a,Y+ry*b,Z+rz*c,depth)*.6:0
-   return vertex(X+(rx-press)*a,Y+(ry-press)*b,Z+(rz-press)*c,2*(X<140?402:525)+a*116,336+b*80+c*60,lamp(a,b,c),code(X,Y,part))
+   return vertex(X+(rx-press)*a,Y+(ry-press)*b,Z+(rz-press)*c,2*(X<240?360+(X-150)*.4:530)+a*rx*1.3,328+b*ry+c*rz,lamp(a,b,c)*(.88+.12*clamp((Z+rz*c)/32,0,1)),code(X,Y,part))
   },color===base?0:paint(color))
  }
  const [,base,light,dark]=coats[settings.coat]
@@ -761,10 +890,10 @@ function render3D(t,depth,tilt,dt){
   const end=sqrt(Math.max(0,1-(Math.max(0,X-596)/137)**2))
   const start=sqrt(Math.max(0,1-(Math.min(0,X-204)/105)**2))
   const taper=start*end
-  const width=(94+17*shoulder-6*waist+43*hip-12*bell((X-262)/34)+8*bell((X-195)/43))*taper
-  const coat=settings.long?12*(1-.7*head)*taper:0
-  const height=(91+16*shoulder-7*waist+27*hip+4*head)*taper
-  const center=97+24*head+12*shoulder+16*hip+3*waist+tilt*65*head
+  const width=(99+13*shoulder+4*waist+24*hip-13*bell((X-262)/46)+8*bell((X-195)/43))*taper
+  const coat=settings.long?12*clamp((X-192)/102,0,1)*taper:0
+  const height=(94+8*shoulder+4*waist+11*hip+2*head)*taper
+  const center=97+25*head+6*shoulder+6*hip+3*waist+tilt*65*head
   const Y=spine(X)+side*(width*(1+(build-1)*(1-head*.81))+coat)*(1-.1*top*(1-head))
   const Z=center+top*(height+coat+sin(t*1.93)*2*shoulder)
   return [Y,Math.max(5,Z)]
@@ -775,13 +904,13 @@ function render3D(t,depth,tilt,dt){
   const side=cos(a),top=sin(a)
   const endNormal=clamp(((y1-y2)*side+(z1-z2)*top)/2,-4,4)
   const norm=hypot(1,endNormal),nx=endNormal/norm,ny=side/norm,nz=top/norm
-  const press=indent(X,Y,Z,depth)*(X<286?.35:1)
+  const press=indent(X,Y,Z,depth)*clamp((X-154)/136,0,1)
   const s=clamp(X,113,718)-bell((X-731)/42)*(31+.45*(Z-110))
   // Spread the flank texture along the arc instead of stretching the last row.
   const arc=Math.asin(clamp(side,-1,1))*.575*clamp((733-X)/66,0,1)**.5
   const U=clamp(s+(.24*(Z-120)+5*side)*bell((X-101)/39),112,718)
   const V=spine(s)-133+radius(s)*arc
-  const shade=lamp(nx,ny,nz)*(1-.007*press)*(1+.06*bell((X-610)/92))
+  const shade=lamp(nx,ny,nz)*(1-.007*press)*(1-.16*bell((X-224)/42)*bell((Math.abs(Y-303)-66)/38)*Math.max(0,top))
   return vertex(X-nx*press,Y-ny*press,Z-nz*press,2*U,2*V,shade,code(X,Y,X<321?0:X>=572?4:1))
  },0)
  grid(53,22,(u,v,i)=>{
@@ -795,38 +924,28 @@ function render3D(t,depth,tilt,dt){
 
  const dz=tilt*55
  for(const j of [-1,1]){
-  ball(191,303+j*66,40,87,34,36,base,1)
-  ball(123,303+j*66,31,36,32,27,light,1)
-  for(let n=-1;n<=1;n++)ball(98,303+j*66+n*15,25,14,10,15,light,1)
-  ball(573,303+j*91*build,78,102,54,77,base,1)
-  ball(516,303+j*97*build,31,74,40,29,base,1)
+  const reach=j>0?stretch:-.36*stretch
+  ball(191-reach*.55,303+j*66,40,87,34,36,base,1)
+  ball(123-reach,303+j*66,31,36,32,27,base,1)
+  for(let n=-1;n<=1;n++)ball(98-reach,303+j*66+n*15,25,14,10,15,base,1)
+  ball(574,303+j*83*build,68,100,49,67,base,1)
+  ball(519,303+j*88*build,29,74,36,27,base,1)
   ball(109,303+j*18,99+dz,28,25,20,light)
   for(let k=0;k<4;k++)ball(81+k%2*2,303+j*(15+6*(k%2)),98+dz+Math.floor(k/2)*6,1.1,1.3,1.2,dark)
-  // Follow the curvature of the forehead with layers of almond-shaped lids and iris.
-  const open=clamp(1-closed*1.2-.97*bell((t%5.6-3.1)/.09),.035,1)
-  function eye(width,height,offset,color,up=0,shift=0){
-   grid(20,8,(u,v)=>{
-    const a=2*u-1,b=2*v-1
-    const dy=shift+a*width,Y=301+j*(39+dy),Z=144+up+dz+dy*-.095+height*b*(1-a*a)**.68
-    const X=204-105*sqrt(Math.max(0,1-((Y-301)/(96*build))**2-((Z-120-dz)/97)**2))-offset
-    return vertex(X,Y,Z,0,0,.9+.14*(1-b),code(140,Y,0))
-   },paint(color))
-  }
-  eye(18,1.7+12*open,4,'#321d18')
-  if(open>.1)eye(15,11*open,5,'#a9a553')
-  if(open>.1)eye(7+stress*4,10.8*open,6,'#171810')
-  if(open>.35)eye(3,2.8,7,'#fff8ed',4*open,j*3)
+
   // Inner ear follows the same flexible pinna surface.
-  const flickAngle=twitch(j)
+  const flickAngle=twitch(j)+j*glance*.52
   function pinna(u,a,inner){
    const r=(1-u)**.74,lip=inner?2:0,b=ears[j>0?1:0],w=u*u
-   const X=195-25*u+34*r*cos(a)+47*flickAngle*u-lip+w*(C*b.x+S*P*b.y)
+   const opening=sin(PI*clamp((u-.17)/.77,0,1))**.8
+   const hollow=opening*bell((a-PI)/.63)
+   const X=195-25*u+34*r*cos(a)+47*flickAngle*u-lip+w*(C*b.x+S*P*b.y)+19*hollow
    const Y=303+j*(56+42*u+38*r*sin(a)+15*flickAngle*u)+w*(-S*b.x+C*P*b.y)
    const Z=174+88*u+dz+tilt*110*u-35*flickAngle*u-w*Q*b.y
-   return vertex(X,Y,Z,410+55*cos(a),310+u*115,lamp(cos(a)*.55,j*sin(a),.46),code(187,303+j*66,3))
+   return vertex(X,Y,Z,410+55*cos(a),310+u*115,(inner?1.19-.64*hollow-.26*(1-u)+.1*j*sin(a):lamp(cos(a)*.55,j*sin(a),.46)*(1-.34*hollow)),code(187,303+j*66,3))
   }
-  grid(14,26,(u,v)=>pinna(u,2*PI*v,false),0)
-  grid(12,14,(u,v)=>pinna(.22+.64*u,PI+(v-.5)*1.75*sin(PI*u)**.36,true),paint('#ce8773'))
+  grid(22,44,(u,v)=>pinna(u,2*PI*v,false),0)
+  grid(12,14,(u,v)=>pinna(.22+.64*u,PI+(v-.5)*1.66*sin(PI*u)**.38,true),paint('#cd8b7c'))
  }
  const jaw=snap?sin(PI*snap/.52):0
  if(jaw>.02)ball(106,303,79+dz-jaw*10,18+jaw*4,24,2+jaw*19,'#492120')
@@ -835,16 +954,14 @@ function render3D(t,depth,tilt,dt){
  ground(P,Q)
  groomSurface(dt)
  vc.putImageData(pixels,0,0);ctx.drawImage(view,-17,-227)
- for(const j of [-1,1])for(let i=0;i<7;i++){
-  const f=spread(j,t,tilt)
-  const A=project(...pose(81,303+j*(17+i*1.5),97+dz+i*1.8))
-  const B=project(...pose(67,303+j*76,108+dz+i*3))
-  const E=project(...pose(lerp(190,48,f)+7*i,303+j*(85+f*85),72+dz+10*i+f*20))
-  const xy=p=>[p[0]-17,p[1]-227]
-  const [ax,ay]=A
-  if(A[2]+9>=zbuf[Math.round(ay)*1080+Math.round(ax)])whisker(xy(A),xy(B),xy(E),j)
+ for(const j of [-1,1])for(const w of whiskerSet[j>0?1:0]){
+  const f=spread(j,t,tilt),l=w.length
+  const A=project(...pose(80+w.base,303+j*w.root,w.h+dz))
+  const B=project(...pose(63+w.bend,303+j*(47+25*l),w.h+w.rise+dz))
+  const E=project(...pose(83+lerp(112,-35,f)*l+w.bend,303+j*(26+(65+f*65)*l),w.h+w.rise*1.45-w.drop+dz+f*10))
+  whisker(A,B,E,j,w.weight)
  }
- const h=project(hand.x,hand.y,region==='tail'?56:203-depth*14)
+ const h=region==='tail'&&pull?project(tail[53].x,tail[53].y,47):project(hand.x,hand.y,region==='tail'?56:203-depth*14)
  projectHand=[h[0]-17,h[1]-227]
 }
 

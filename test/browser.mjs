@@ -10,7 +10,7 @@ async function testPreview(browser){
  await page.route('**/preview/app.js*',async route=>{
   const response=await route.fetch()
   await route.fulfill({response,body:await response.text()+`
-  window.inspectCat=()=>({zoom,yaw,pitch,region,feature,active,tailGrab,earDrag,force:force.x,long:settings.long,pinch:!!pinch})
+  window.inspectCat=()=>({zoom,yaw,pitch,region,feature,active,tailGrab,tip:tail[53],earDrag,force:force.x,long:settings.long,pinch:!!pinch})
   window.locatePart=part=>{
    for(let i=150;i<710;i+=3)for(let j=65;j<380;j+=3){
     const X=523+(j-ox)/(scale*settings.size),Y=313+(i-oy)/(scale*settings.size)
@@ -82,6 +82,32 @@ async function testPreview(browser){
   assert.ok(header.y+header.height<=nav.y||header.x+header.width<=nav.x)
   assert.ok(await point('head')||width>400)
  }
+ await page.setViewportSize({width:1200,height:800})
+ await page.locator('#top').click()
+ await page.mouse.move(600,350)
+ await page.locator('#menu').click()
+ await page.locator('#panel').hover()
+ await page.waitForTimeout(4850)
+ assert.ok(await page.locator('#panel').isVisible())
+ await page.locator('.coat').nth(3).click()
+ assert.ok(await page.locator('#panel').isVisible())
+ await page.keyboard.press('Escape')
+ assert.equal(await page.locator('#panel').isVisible(),false)
+ await page.locator('#top').click()
+ const track=await page.locator('#pad').boundingBox()
+ const px=track.x+track.width-18,py=track.y+20
+ await page.mouse.move(px,py);await page.mouse.down()
+ await page.mouse.move(px-140,py,{steps:6});await page.waitForTimeout(500)
+ const pulled=await state()
+ assert.ok(pulled.tailGrab&&pulled.tip.x>943,JSON.stringify(pulled))
+ await page.mouse.up()
+ await page.mouse.move(604,320);await page.mouse.down()
+ await page.waitForTimeout(360)
+ await page.screenshot({path:'screenshots/view-hand.jpg',quality:85})
+ await page.mouse.up()
+ await page.locator('#front').click()
+ await page.waitForTimeout(400)
+ await page.screenshot({path:'screenshots/view-silver.jpg',quality:85})
  assert.deepEqual(errors,[])
  await page.close()
  console.log('preview passed')
@@ -224,5 +250,5 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  await page.screenshot({path:'screenshots/'+name+'-night.jpg',type:'jpeg',quality:78});assert.deepEqual(errors,[]);await page.close();console.log(name+' passed');
 }
 await browser.close();
-for(const name of ['view-top','view-front','view-rear','view-long','view-left','side-view','panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
+for(const name of ['view-hand','view-silver','view-top','view-front','view-rear','view-long','view-left','side-view','panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
 
