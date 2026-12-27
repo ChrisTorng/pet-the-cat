@@ -11,7 +11,7 @@ async function testPreview(browser){
   const response=await route.fetch()
   await route.fulfill({response,body:await response.text()+`
   window.inspectCat=()=>({zoom,yaw,pitch,region,feature,active,tailGrab,tailMoved,arch,lash,irritation,recoil,
-   combed:Math.min(...ringComb),aligned:Math.max(...ringComb),tip:tail[53],
+   combed:Math.min(...ringComb),aligned:Math.max(...ringComb),tip:tail[53],padAcross,fromPad,contactZ,contactY:y,wristRoll,wristPitch,buried,
    length:link*53,root:tail[0],connected:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),earDrag,force:force.x,long:settings.long,pinch:!!pinch})
   window.locatePart=part=>{
    for(let i=150;i<710;i+=3)for(let j=65;j<380;j+=3){
@@ -71,6 +71,26 @@ async function testPreview(browser){
  await page.locator('#top').click()
  await page.waitForTimeout(250)
  await page.screenshot({path:'screenshots/view-long.jpg',quality:80})
+ // A finger that starts inside the narrow rail can sweep all the way across.
+ const rail=await page.locator('#pad').boundingBox()
+ const startX=rail.x+rail.width/2,lineY=rail.y+rail.height*.44
+ const sweep=async x=>{
+  await send('touchMove',{x,y:lineY})
+  await page.waitForTimeout(170)
+  return state()
+ }
+ await send('touchStart',{x:startX,y:lineY})
+ await page.waitForFunction(()=>inspectCat().fromPad&&inspectCat().contactZ>185&&inspectCat().region==='back')
+ const center=await state(),near=await sweep(startX-115)
+ assert.ok(near.fromPad&&near.padAcross<-.95&&near.contactY>center.contactY+85,JSON.stringify(near))
+ assert.equal(near.yaw,center.yaw)
+ const far=await sweep(386)
+ assert.ok(far.padAcross>.95&&far.contactY<center.contactY-85,JSON.stringify(far))
+ assert.ok(near.contactZ<center.contactZ&&far.contactZ<center.contactZ)
+ assert.equal(far.pitch,center.pitch)
+ assert.equal((await page.locator('#pad').boundingBox()).width,rail.width)
+ await send('touchEnd')
+ assert.ok(!(await state()).fromPad)
  await send('touchStart',{x:16,y:360})
  await send('touchMove',{x:174,y:253})
  const s=await state()
@@ -123,12 +143,17 @@ async function testPreview(browser){
  const pulled=await state()
  assert.ok(pulled.tailGrab&&pulled.tip.x>943,JSON.stringify(pulled))
  await page.mouse.up()
- assert.ok(pulled.connected&&pulled.length>390)
+ assert.ok(pulled.connected&&pulled.length>=475)
  assert.deepEqual(pulled.root,{x:686,y:303})
  await page.waitForFunction(()=>inspectCat().recoil>0)
- await page.mouse.move(604,320);await page.mouse.down()
+ await page.mouse.move(458,395);await page.mouse.down()
  await page.waitForTimeout(360)
  await page.screenshot({path:'screenshots/view-hand.jpg',quality:85})
+ await page.mouse.up()
+ await page.mouse.move(px,at(.42).y);await page.mouse.down()
+ await page.mouse.move(px-91,at(.42).y,{steps:6})
+ await page.waitForFunction(()=>inspectCat().buried>5&&Math.abs(inspectCat().wristRoll)>.2,null,{timeout:3500})
+ await page.screenshot({path:'screenshots/view-flank.jpg',quality:88})
  await page.mouse.up()
  await page.locator('#front').click()
  await page.waitForTimeout(400)
@@ -152,7 +177,7 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  const page=await browser.newPage({viewport:{width,height},hasTouch:touch,deviceScaleFactor:1});const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.stack)});
  await page.route('**/app.js*',async route=>{
   const response=await route.fetch()
-  await route.fulfill({response,body:(await response.text()).replace('ctx.fillStyle=matPattern','window.floorMatrix=ctx.getTransform();ctx.fillStyle=matPattern')+'\nwindow.readCat=()=>({region,pitch,feature,closed,fan,whiskers,flick,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle,expanded,orbit,deep,yaw,fromPad,root:tail[0],segments:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),tip:tail[53],groom:groom.size,upper,lower,left,right,head:lean.x,sample:orbit&&project?project(185,303,210):null})'})
+  await route.fulfill({response,body:(await response.text()).replace('ctx.fillStyle=matPattern','window.floorMatrix=ctx.getTransform();ctx.fillStyle=matPattern')+'\nwindow.readCat=()=>({region,pitch,feature,closed,fan,whiskers,flick,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle,expanded,orbit,deep,yaw,fromPad,root:tail[0],segments:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),tip:tail[53],padAcross,fromPad,contactZ,contactY:y,wristRoll,wristPitch,buried,groom:groom.size,upper,lower,left,right,head:lean.x,sample:orbit&&project?project(185,303,210):null})'})
  })
  await page.goto('http://127.0.0.1:8000/');await page.locator('.coat').last().waitFor();if(process.env.CAT_TEST_FONTS){
   for(const font of ['noto-sans-tc','noto-sans-symbols-2'])await page.addStyleTag({url:'/node_modules/@fontsource/'+font+'/400.css'})
@@ -284,5 +309,4 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  await page.screenshot({path:'screenshots/'+name+'-night.jpg',type:'jpeg',quality:78});assert.deepEqual(errors,[]);await page.close();console.log(name+' passed');
 }
 await browser.close();
-for(const name of ['view-bristle','view-hand','view-silver','view-top','view-front','view-rear','view-long','view-left','side-view','panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
-
+for(const name of ['view-flank','view-bristle','view-hand','view-silver','view-top','view-front','view-rear','view-long','view-left','side-view','panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
