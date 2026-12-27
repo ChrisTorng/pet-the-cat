@@ -35,6 +35,7 @@ jobs:
       - run: |
           mkdir site
           cp index.html style.css app.js core.js site/
+          cp -r preview site/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

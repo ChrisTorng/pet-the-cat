@@ -3,6 +3,77 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const browser=await chromium.launch({headless:true,executablePath:process.env.CAT_BROWSER});
 fs.mkdirSync('screenshots',{recursive:true});
+async function testPreview(browser){
+ const page=await browser.newPage({viewport:{width:390,height:740},hasTouch:true})
+ const errors=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ await page.route('**/preview/app.js*',async route=>{
+  const response=await route.fetch()
+  await route.fulfill({response,body:await response.text()+`
+  window.inspectCat=()=>({zoom,yaw,pitch,region,feature,active,tailGrab,earDrag,force:force.x,long:settings.long,pinch:!!pinch})
+  window.locatePart=part=>{
+   for(let i=150;i<710;i+=3)for(let j=65;j<380;j+=3){
+    const X=523+(j-ox)/(scale*settings.size),Y=313+(i-oy)/(scale*settings.size)
+    const p=pick(X,Y)
+    if(p&&(p.ear?'ear':p.part)===part&&!feeler(X,Y)&&[[-5,0],[5,0],[0,5],[0,-5]].every(([dx,dy])=>{
+     const q=pick(X+dx,Y+dy)
+     return q&&(q.ear?'ear':q.part)===part
+    }))return {x:j,y:i}
+   }
+  }`})
+ })
+ await page.goto('http://127.0.0.1:8000/preview/')
+ const session=await page.context().newCDPSession(page)
+ const send=(type,...points)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:points.map(({x,y},id)=>({x,y,id}))})
+ const state=()=>page.evaluate(()=>inspectCat())
+ const point=part=>page.evaluate(part=>locatePart(part),part)
+ for(const name of ['top','front','left','right','rear']){
+  await page.locator('#'+name).click()
+  await page.waitForTimeout(300)
+  assert.equal((await state()).active,name)
+  await page.screenshot({path:'screenshots/view-'+name+'.jpg',quality:80})
+  if(name==='front'){
+   const ear=await point('ear')
+   assert.ok(ear)
+   await send('touchStart',ear)
+   await send('touchMove',{x:ear.x+18,y:ear.y+16})
+   assert.ok((await state()).earDrag)
+   await send('touchEnd')
+  }
+ }
+ for(const name of ['rump','tail']){
+  const p=await point(name)
+  assert.ok(p,name)
+  await send('touchStart',p)
+  assert.equal((await state()).region,name)
+  await send('touchEnd')
+ }
+ const start=await state(),p={x:175,y:355},q={x:245,y:355}
+ await send('touchStart',p)
+ await send('touchStart',p,q)
+ await send('touchMove',{x:125,y:355},{x:295,y:355})
+ const z=await state()
+ assert.ok(z.zoom>2&&z.pinch&&!z.region&&!z.tailGrab&&z.force===0)
+ assert.equal(z.yaw,start.yaw);assert.equal(z.pitch,start.pitch)
+ await send('touchEnd')
+ await page.locator('#zoom').click()
+ assert.equal((await state()).zoom,1)
+ await page.locator('#fur').click()
+ assert.equal((await state()).long,true)
+ await page.locator('#top').click()
+ await page.waitForTimeout(250)
+ await page.screenshot({path:'screenshots/view-long.jpg',quality:80})
+ await send('touchStart',{x:83,y:360})
+ await send('touchMove',{x:174,y:253})
+ const s=await state()
+ assert.ok(s.pitch<1.5&&s.yaw!==start.yaw)
+ await send('touchEnd')
+ assert.deepEqual(errors,[])
+ await page.close()
+ console.log('preview passed')
+}
+await testPreview(browser)
+
 for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390,844,true],['landscape',844,390,true],['small-mobile',320,640,true],['compact',355,579,true]]){
  const page=await browser.newPage({viewport:{width,height},hasTouch:touch,deviceScaleFactor:1});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/app.js*',async route=>{
@@ -139,4 +210,5 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  await page.screenshot({path:'screenshots/'+name+'-night.jpg',type:'jpeg',quality:78});assert.deepEqual(errors,[]);await page.close();console.log(name+' passed');
 }
 await browser.close();
-for(const name of ['side-view','panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
+for(const name of ['view-top','view-front','view-rear','view-long','view-left','side-view','panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
+
