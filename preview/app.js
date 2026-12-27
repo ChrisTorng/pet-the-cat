@@ -282,7 +282,7 @@ function target(X,Y,down,pen=.5,part=null){
  const dist=hypot(X-x,Y-y),now=performance.now()
  const z=part||hit(X,Y)
  if(region===z&&z==="tail"&&dist>.4)swish=Math.min(1,swish+dist*.018)
- pressure=deep?1.12:!down?.37:touch?.62:clamp(.69+pen*.31,.7,1)
+ pressure=deep?1.12:!down?.33:touch?.44:clamp(.69+pen*.31,.7,1)
  if(z){
   if(!notice)$('hint').classList.add('used')
   if(region&&dist>.4&&z!=='tail'&&region!=='tail'){
@@ -422,7 +422,10 @@ function point(e,start=false){
   lastU=U;lastV=V
  }
  feature=next;side=j
- if(start&&part==='tail')takeTail(X,Y,edge||p)
+ if(start&&part==='tail'){
+  tailMoved=false;tailStartX=e.clientX;tailStartY=e.clientY
+  takeTail(X,Y,edge||p)
+ }else if(tailGrab&&hypot(e.clientX-tailStartX,e.clientY-tailStartY)>5)tailMoved=true
  if(orbit&&!part){region=null;return}
  target(X,Y,id!==null,e.pressure,part)
 }
@@ -435,7 +438,7 @@ function begin(e){
  clearTimeout(timer);return true
 }
 const touches=new Map()
-let pinch=null
+let pinch=null,touchDelay=null
 function pair(){
  const [a,b]=touches.values()
  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(8,hypot(a.x-b.x,a.y-b.y))}
@@ -463,14 +466,28 @@ canvas.onpointerdown=e=>{
    return
   }
  }
- if(!pinch&&begin(e))point(e,true)
+ if(!pinch&&begin(e)){
+  if(touch)touchDelay={e,timer:setTimeout(()=>activateTouch(),80)}
+  else point(e,true)
+ }
+}
+function activateTouch(){
+ if(!touchDelay)return
+ const pending=touchDelay
+ clearTimeout(pending.timer);touchDelay=null
+ if(!pinch&&id===pending.e.pointerId)point(pending.e,true)
 }
 canvas.onpointermove=e=>{
  if(touches.has(e.pointerId))touches.set(e.pointerId,{x:e.clientX,y:e.clientY})
  if(pinch){if(touches.size===2)magnify(pinch,pair().d/pinch.d);return}
+ if(touchDelay&&id===e.pointerId){
+  if(hypot(e.clientX-touchDelay.e.clientX,e.clientY-touchDelay.e.clientY)<4)return
+  activateTouch()
+ }
  if(!fromPad&&(e.pointerType==='mouse'||id===e.pointerId))point(e)
 }
 canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+ if(e.type==='pointerup'&&id===e.pointerId)activateTouch()
  touches.delete(e.pointerId)
  if(pinch){
   if(!touches.size){pinch=null;stop()}
@@ -479,6 +496,7 @@ canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
 }
 
 function stop(){
+ if(touchDelay){clearTimeout(touchDelay.timer);touchDelay=null}
  feature=""
  direct3D=null;earDrag=null
  region=null;id=null;key=null;drag=null;fromPad=false;tailGrab=false;swish=0
@@ -516,6 +534,7 @@ window.onkeydown=e=>{
 }
 window.onkeyup=e=>{if(key===e.code)stop()}
 const rump={x:686,y:303},link=5.8
+let tailMoved=false,tailStartX=0,tailStartY=0
 let grasp=53,offsetX=0,offsetY=0,sideSign=1
 const arcs=Array.from({length:53},(_,i)=>-.28+2.99*(i/53)**2)
 const deltaAngle=a=>atan2(sin(a),cos(a))
@@ -529,7 +548,7 @@ function takeTail(X,Y,edge){
  offsetX=tail[grasp].x-X;offsetY=tail[grasp].y-Y
 }
 function drawTail(t,dt){
- const held=tailGrab||key==='KeyT',n=tailGrab?grasp:53
+ const held=(tailGrab&&tailMoved)||key==='KeyT',n=tailGrab?grasp:53
  const dx=x+(tailGrab?offsetX:0)-rump.x,dy=y+(tailGrab?offsetY:0)-rump.y
  const reach=hypot(dx,dy)
  const straight=spring(bend,held?clamp(reach/(n*link),0,1):0,dt,108,17)
@@ -580,7 +599,7 @@ function drawTail(t,dt){
   tail[i]={x:p.x+link*cos(dir),y:p.y+link*sin(dir)}
  }
 }
-function tailHeight(u){return 32+87*bell(u/.23)}
+function tailHeight(u){return 31-8*u+(settings.long?8:0)+88*bell(u/.23)}
 
 function drawHand(X,Y,alpha,depth){
  const c=ctx;c.save();c.translate(X,Y);c.rotate(-angle);c.globalAlpha=alpha
@@ -647,7 +666,7 @@ function triangle(A,B,C,tex){
   if(tex<2){
    const u=Math.round(a*A[3]+b*B[3]+c*C[3]),v=Math.round(a*A[4]+b*B[4]+c*C[4])
    color=textures[tex][v*(tex?760:1520)+u]
-   if(!color)color=baseColor
+   if(!(color>>>24))color=baseColor
   }
   const gain=a*A[5]+b*B[5]+c*C[5]
   rgba[n]=0xff000000|Math.min(255,(color&255)*gain)|(Math.min(255,((color>>8)&255)*gain)<<8)|(Math.min(255,((color>>16)&255)*gain)<<16)
@@ -760,7 +779,7 @@ function render3D(t,depth,tilt,dt){
   const s=clamp(X,113,718)-bell((X-731)/42)*(31+.45*(Z-110))
   // Spread the flank texture along the arc instead of stretching the last row.
   const arc=Math.asin(clamp(side,-1,1))*.575*clamp((733-X)/66,0,1)**.5
-  const U=s+(.24*(Z-120)+5*side)*bell((X-101)/39)
+  const U=clamp(s+(.24*(Z-120)+5*side)*bell((X-101)/39),112,718)
   const V=spine(s)-133+radius(s)*arc
   const shade=lamp(nx,ny,nz)*(1-.007*press)*(1+.06*bell((X-610)/92))
   return vertex(X-nx*press,Y-ny*press,Z-nz*press,2*U,2*V,shade,code(X,Y,X<321?0:X>=572?4:1))

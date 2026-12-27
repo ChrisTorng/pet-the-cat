@@ -23,6 +23,11 @@ async function testPreview(browser){
   }`})
  })
  await page.goto('http://127.0.0.1:8000/preview/')
+ if(process.env.CAT_TEST_FONTS){
+  for(const font of ['noto-sans-tc','noto-sans-symbols-2'])await page.addStyleTag({url:'/node_modules/@fontsource/'+font+'/400.css'})
+  await page.addStyleTag({content:'body,button,input,#hint,.palette-title,.sliders,.credit{font-family:"Noto Sans TC","Noto Sans Symbols 2",sans-serif}'})
+  await page.evaluate(async()=>{await document.fonts.load('400 16px "Noto Sans TC"',document.body.innerText+'長毛短毛俯視輕撫深揉');await document.fonts.ready})
+ }
  const session=await page.context().newCDPSession(page)
  const send=(type,...points)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:points.map(({x,y},id)=>({x,y,id}))})
  const state=()=>page.evaluate(()=>inspectCat())
@@ -45,6 +50,7 @@ async function testPreview(browser){
   const p=await point(name)
   assert.ok(p,name)
   await send('touchStart',p)
+  await page.waitForTimeout(160)
   assert.equal((await state()).region,name)
   await send('touchEnd')
  }
@@ -68,6 +74,14 @@ async function testPreview(browser){
  const s=await state()
  assert.ok(s.pitch<1.5&&s.yaw!==start.yaw)
  await send('touchEnd')
+ for(const [width,height] of [[355,579],[844,390],[1440,900]]){
+  await page.setViewportSize({width,height})
+  await page.locator('#front').click()
+  await page.waitForTimeout(180)
+  const header=await page.locator('header').boundingBox(),nav=await page.locator('nav').boundingBox()
+  assert.ok(header.y+header.height<=nav.y||header.x+header.width<=nav.x)
+  assert.ok(await point('head')||width>400)
+ }
  assert.deepEqual(errors,[])
  await page.close()
  console.log('preview passed')
