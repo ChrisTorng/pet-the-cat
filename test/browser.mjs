@@ -91,6 +91,10 @@ async function testPreview(browser){
  await page.locator('#panel').hover()
  await page.waitForTimeout(4850)
  assert.ok(await page.locator('#panel').isVisible())
+ await page.locator('#night').click()
+ const dark=await page.locator('#pad').evaluate(p=>getComputedStyle(p).backgroundColor)
+ await page.locator('#night').click()
+ assert.notEqual(await page.locator('#pad').evaluate(p=>getComputedStyle(p).backgroundColor),dark)
  await page.locator('#padSide').click()
  assert.ok((await page.locator('#pad').boundingBox()).x<30)
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cat-preview-settings')).padSide),'left')
@@ -105,10 +109,13 @@ async function testPreview(browser){
  const at=u=>({x:track.x+track.width/2,y:track.y+track.height*u})
  await send('touchStart',at(.89))
  await send('touchMove',at(.83));await send('touchMove',at(.74))
+ await page.waitForFunction(()=>inspectCat().combed<-.4)
  const against=await state()
  assert.ok(!against.tailGrab&&against.combed<-.4,JSON.stringify(against))
- await send('touchMove',at(.89))
- assert.ok((await state()).aligned>.4)
+ await send('touchMove',at(.8));await send('touchMove',at(.89))
+ await page.waitForFunction(()=>inspectCat().aligned>.4,null,{timeout:2200}).catch(()=>{})
+ const smoothed=await state()
+ assert.ok(smoothed.aligned>.4,JSON.stringify(smoothed))
  await send('touchEnd')
  const px=track.x+track.width/2,py=track.y+track.height-18
  await page.mouse.move(px,py);await page.mouse.down()
@@ -277,5 +284,5 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  await page.screenshot({path:'screenshots/'+name+'-night.jpg',type:'jpeg',quality:78});assert.deepEqual(errors,[]);await page.close();console.log(name+' passed');
 }
 await browser.close();
-for(const name of ['view-hand','view-silver','view-top','view-front','view-rear','view-long','view-left','side-view','panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
+for(const name of ['view-bristle','view-hand','view-silver','view-top','view-front','view-rear','view-long','view-left','side-view','panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
 

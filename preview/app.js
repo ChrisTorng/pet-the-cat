@@ -218,11 +218,11 @@ function comb(X,Y,dir,amount){
   if(Math.abs(py-spine(xx))>=radius(xx)+24)continue
   const k=cx*100+cy,old=groom.get(k)
   const w=bell(hypot(i,j)/2.2)*amount
-  groom.set(k,{xx,py,dir,z:fromPad||key?210+53*arch*bell((X-465)/119):surfaceZ,strength:Math.min(1,(old?.strength||0)*.77+w)})
+  groom.set(k,{xx,py,dir,z:fromPad||key?203+53*arch*bell((X-465)/119):surfaceZ,strength:Math.min(1,(old?.strength||0)*.77+w)})
  }
 }
 // Stable roots in mesh coordinates. Draw only fibres on visible surfaces.
-const roots=new Float32Array(50000*8),normals=new Float32Array(50000*3)
+const roots=new Float32Array(50000*8),normals=new Float32Array(50000*3),fibreDepth=new Float32Array(50000*3)
 let strands=0
 function plant(A,B,C,D,n,seed,tail){
  if(strands+n*8>roots.length)return
@@ -243,6 +243,7 @@ function plant(A,B,C,D,n,seed,tail){
   normals[k]=(d*q-v*e)*L*R
   normals[k+1]=(u*e-d*p)*L*R
   normals[k+2]=tail
+  fibreDepth[k]=d*L;fibreDepth[k+1]=e*R;fibreDepth[k+2]=(v*p-u*q)*L*R
  }
 }
 function groomSurface(dt){
@@ -264,14 +265,15 @@ function groomSurface(dt){
   const jitter=((seed&255)/255-.5)*.6
   const drift=ring?0:clamp((Y-303)*.005,-.51,.51)
   let tx=roots[i+3]-roots[i+5]*drift,ty=roots[i+4]-roots[i+6]*drift
+  let tz=fibreDepth[k]-fibreDepth[k+1]*drift
   let against=0
   if(ring){
    against=Math.max(0,-ringComb[ring])
-   tx*=1-1.92*against;ty*=1-1.92*against
+   tx*=1-1.92*against;ty*=1-1.92*against;tz*=1-1.92*against
   }else if(g&&Math.abs(g.z-(104-(y-mid)*Q+z*P))<58){
    const a=g.strength
    against=(1-cos(g.dir))*.5*a
-   tx=lerp(tx,cos(g.dir+yaw),a);ty=lerp(ty,sin(g.dir+yaw)*P,a)
+   tx=lerp(tx,cos(g.dir+yaw),a);ty=lerp(ty,sin(g.dir+yaw)*P,a);tz=lerp(tz,sin(g.dir+yaw)*Q,a)
   }
   // Tufts share an envelope in model space, with finer variation within each tuft.
   const along=ring?ring*link:X
@@ -281,15 +283,22 @@ function groomSurface(dt){
   const face=ring?1:clamp((X-190)/102,settings.long?.18:.43,1)
   const length=(settings.long?(ring?26:21):7)*(.55+.74*guard+.32*tuft)*face*(1+against*.55)
   const lift=(settings.long?.28+.42*tuft+.24*guard:.2)+against*(.78+.33*tuft)+.25*arch
-  const dx=tx+jitter*roots[i+5]+lift*nx
-  const dy=ty+jitter*roots[i+6]+lift*ny-.07*Q
+  // At the mat the coat bends out along the floor rather than penetrating it.
+  const height=Math.max(0,104-(y-mid)*Q+z*P)
+  const drape=clamp(1-height/(ring?32:56),0,1)*(settings.long?1:.35)
+  const down=.07+.96*drape
+  const dx=tx+jitter*roots[i+5]+(lift+.63*drape)*nx
+  const dy=ty+jitter*roots[i+6]+(lift+.63*drape)*ny+down*Q
+  const dz=tz+jitter*fibreDepth[k+1]+(lift+.63*drape)*fibreDepth[k+2]-down*P
+  const verticalSpeed=dz*P-dy*Q
   const col=rgba[index],shade=(seed>>16&31)-14
   const color=(clamp((col&255)+shade,0,255)|clamp((col>>8&255)+shade,0,255)<<8|clamp((col>>16&255)+shade,0,255)<<16)
   for(let j=1;j<length;j++){
-   const px=Math.round(x+dx*j),py=Math.round(y+dy*j)
+   const below=Math.max(0,-height-j*verticalSpeed)
+   const px=Math.round(x+dx*j),py=Math.round(y+dy*j-below*Q)
    if(px<0||px>=raster||py<0||py>=raster)break
    const k=py*raster+px
-   if(zbuf[k]>z+j+2)continue
+   if(zbuf[k]>z+j*dz+below*P+3)continue
    const old=rgba[k]
    rgba[k]=old?0xff000000|((old&0xfefefe)+(color&0xfefefe))>>1:0xb8000000|color
   }
@@ -317,7 +326,7 @@ function brushTail(i){
   stroke((i-lastRing)*link)
   for(let j=lastRing;j!==i;j+=step){
    for(let k=Math.max(0,j-3);k<=Math.min(53,j+3);k++)
-    ringComb[k]=lerp(ringComb[k],step,pressure*.82*bell((k-j)/2))
+    ringComb[k]=lerp(ringComb[k],step,Math.min(.96,pressure*(step>0?1.18:.9))*bell((k-j)/2))
   }
  }
  lastRing=i
@@ -746,27 +755,32 @@ function drawTail(t,dt){
   // Fast sweeps separated by pauses. The tip trails the base and follows through.
   const phase=((t-.21*u)%1.81+1.81)%1.81
   const sweep=bell((phase-.44)/.175)-.88*bell((phase-.86)/.145)+.55*bell((phase-1.24)/.113)
-  const whip=lash*(.26*u**3*sin(17*t-4*u)+lash*(.22+1.11*u)*sweep)
+  const whip=lash*(.26*u**3*sin(17*t-4*u)+lash*(.19+.98*u)*sweep)
   const flick=.18*sin(t*1.85-3*u)*u+.13*sin(t*3)*u**4
-  const wanted=arcs[i-1]+whip*(held?.52:1)+(held?0:flick+recoil*.16*sin((1.22-recoil)*13-3*u)*u)
+  // Uncoil before a full sweep so the tail can cross to the opposite flank.
+  const unwind=held?0:lash*lash*.83
+  const relaxed=arcs[i-1]+unwind*clamp(deltaAngle(.23*u-arcs[i-1]),-1.7,1.7)
+  const wanted=relaxed+whip*(held?.52:1)+(held?0:flick+recoil*.16*sin((1.22-recoil)*13-3*u)*u)
   dir+=clamp(deltaAngle(wanted-dir),-.135,.135)
   tail[i]={x:p.x+link*cos(dir),y:p.y+link*sin(dir)}
  }
 }
-function tailHeight(u){return 31-8*u+(settings.long?13:0)+88*bell(u/.23)}
+function tailHeight(u){return 24-8*u+(settings.long?6:0)+88*bell(u/.195)}
 
 // Independent depth target so the fingers cannot occlude the cat's picking buffer.
 const glove=surface(448,800),gc=glove.getContext('2d'),handPixels=gc.createImageData(448,800)
 const handColors=new Uint32Array(handPixels.data.buffer),handDepth=new Float32Array(handColors.length)
-let wristAngle=-.4,wristRoll=0
+let wristAngle=-.4,wristRoll=0,handEdge=null
 function drawHand(X,Y,alpha,depth){
  const mobile=vertical||touch||vh<510
  const curl=clamp(depth,0,1.12)
  const side=clamp((hand.y-303)/116,-1,1)
  const normal=clamp((surfaceZ-95)/113,0,1)
  const pitchHand=(1-sin(pitch))*.62*(.4+normal*.6)
- const aim=fromPad?(settings.padSide==='left'?1.29:-1.29):(mobile?-1.26:-.47)+.36*side*cos(yaw)+.24*sin(yaw)+.14*(X-523)/370
- wristAngle+=.22*deltaAngle(aim-wristAngle)
+ if(region)handEdge=fromPad?settings.padSide:null
+ const aim=handEdge?(handEdge==='left'?1.29:-1.29):(mobile?-1.26:-.47)+.36*side*cos(yaw)+.24*sin(yaw)+.14*(X-523)/370
+ if(alpha<.24&&handEdge)wristAngle=aim
+ else wristAngle+=.22*deltaAngle(aim-wristAngle)
  wristRoll+=.2*(.15+.44*side*cos(yaw)+.28*sin(yaw)-wristRoll)
  const ca=cos(wristRoll),sa=sin(wristRoll),cp=cos(pitchHand),sp=sin(pitchHand)
  const skin=paint('#efb99a'),nail=paint('#e9a59f'),tip=paint('#ffe5cf'),cuff=paint('#849d9e')
@@ -827,7 +841,7 @@ function drawHand(X,Y,alpha,depth){
  digit(-29,base+44,-1,51,12,-.71+.14*curl,.04,true)
  gc.putImageData(handPixels,0,0)
  const s=Math.min(mobile?.88:1.08,1.24/(scale*settings.size))
- ctx.save();ctx.translate(X,Y);ctx.rotate(wristAngle);ctx.scale(fromPad&&settings.padSide==='left'?-s:s,s);ctx.globalAlpha=alpha
+ ctx.save();ctx.translate(X,Y);ctx.rotate(wristAngle);ctx.scale(handEdge==='left'?-s:s,s);ctx.globalAlpha=alpha
  spot(ctx,3,36,73,96,'#38191163')
 
  ctx.drawImage(glove,0,0,448,778,-112,-68,224,389)
@@ -934,18 +948,32 @@ function ground(P,Q){
  ctx.fillStyle=matPattern??=makeMat()
  const reach=1400+(hypot(vw,vh)+hypot(panX,panY))/(scale*settings.size*P)
  ctx.fillRect(523-reach,313-reach,2*reach,2*reach)
- spot(ctx,440,336,465,231,'#45291485')
+ spot(ctx,432,320,441,201,'#45291475')
+ const tuft=settings.long?23:0
+ for(let X=238;X<705;X+=27){
+  const width=(radius(X)-12)*settings.build+tuft*.65
+  const alpha=.76-.49*arch*bell((X-465)/119)
+  ctx.globalAlpha=alpha
+  spot(ctx,X,spine(X),63,width+32,'#2b130acc')
+  for(const j of [-1,1])spot(ctx,X,spine(X)+j*(width-26),58,46,'#371904ac')
+ }
+ ctx.globalAlpha=1
  for(let X=142;X<730;X+=43)spot(ctx,X,spine(X),130,radius(X)*settings.build+43,'#34180781')
  for(const j of [-1,1]){
-  spot(ctx,163,303+j*66,128,52,'#32180bd9')
+  const reach=j>0?stretch:-.36*stretch
+  spot(ctx,158-reach,303+j*66,123,58,'#32180bdd')
+  spot(ctx,122-reach,303+j*66,56,45,'#1e0e06ff')
   spot(ctx,580,303+j*82*settings.build,138,67,'#32180bde')
  }
- for(let i=0;i<54;i+=3)spot(ctx,tail[i].x+3,tail[i].y+5,57,50,'#34180770')
+ for(let i=5;i<54;i+=2){
+  const p=tail[i],radius=(45+tuft*1.4)*(1-.35*(i/53)**7)
+  spot(ctx,p.x+2,p.y+2,radius,radius,'#30170bb5')
+ }
  ctx.restore()
 }
 function indent(X,Y,Z,depth){
  if(region==='tail'||feature==='ear'||depth<=0)return 0
- const hz=fromPad||key?212+53*arch*bell((X-465)/119):surfaceZ
+ const hz=fromPad||key?204+53*arch*bell((X-465)/119):surfaceZ
  const d=((X-hand.x)/52)**2+((Y-hand.y)/52)**2+((Z-hz)/54)**2
  if(d>7)return 0
  const fluff=(settings.long?15:5)*clamp(depth/.55,0,1)
@@ -957,7 +985,7 @@ function render3D(t,depth,tilt,dt){
   revision=settings.coat;baseColor=paint(coats[revision][1])
   textures=[body,brush].map(b=>new Uint32Array(b.getContext('2d').getImageData(0,0,b.width,b.height).data.buffer))
  }
- eyeZ=140+tilt*50;eyeOpen=clamp(1-closed*1.2-.99*bell((t%5.6-3.1)/.09),0,1)
+ eyeZ=131+tilt*50;eyeOpen=clamp(1-closed*1.2-.99*bell((t%5.6-3.1)/.09),0,1)
  strands=0;zbuf.fill(-9999);rgba.fill(0);ids.fill(0)
  const C=cos(yaw),S=sin(yaw),P=sin(pitch),Q=cos(pitch)
  project=(X,Y,Z)=>{
@@ -977,7 +1005,9 @@ function render3D(t,depth,tilt,dt){
   grid(16,28,(u,v)=>{
    const a=cos(u*PI),b=sin(u*PI)*cos(v*2*PI),c=sin(u*PI)*sin(v*2*PI)
    const press=part===1?indent(X+rx*a,Y+ry*b,Z+rz*c,depth)*.6:0
-   return vertex(X+(rx-press)*a,Y+(ry-press)*b,Z+(rz-press)*c,2*(X<240?360+(X-150)*.4:530)+a*rx*1.3,328+b*ry+c*rz,lamp(a,b,c)*(.88+.12*clamp((Z+rz*c)/32,0,1)),code(X,Y,part))
+   const h=Z+(rz-press)*c-(part===1?12:9)
+   const spread=part===1?1+.13*clamp(1-h/28,0,1):1
+   return vertex(X+(rx-press)*a*spread,Y+(ry-press)*b*spread,Math.max(.5,h),2*(X<240?360+(X-150)*.4:530)+a*rx*1.3,328+b*ry+c*rz,lamp(a,b,c)*(.6+.4*clamp(h/27,0,1)),code(X,Y,part))
   },color===base?0:paint(color))
  }
  const [,base,light,dark]=coats[settings.coat]
@@ -994,9 +1024,13 @@ function render3D(t,depth,tilt,dt){
   const center=97+25*head+6*shoulder+6*hip+3*waist+tilt*65*head
   // Raise the lumbar spine, tapering to fixed shoulder and pelvis anchors.
   const rise=arch*bell((X-465)/119)
-  const Y=spine(X)+side*(1-.062*rise)*(width*(1+(build-1)*(1-head*.81))+coat)*(1-.1*top*(1-head))
+  const weight=clamp((X-202)/108,0,1)*taper*(1-.82*rise)
+  const lower=clamp(-top*1.8,0,1)
+  const skirt=weight*lower*(settings.long?29:13)
+  const Y=spine(X)+side*(1-.062*rise)*(width*(1+(build-1)*(1-head*.81))+coat+skirt)*(1-.08*top*(1-head))
   const Z=center+rise*(35+18*top)+top*(height+coat+sin(t*1.93)*2*shoulder)
-  return [Y,Math.max(5,Z)]
+  const settle=weight*(9+lower*(settings.long?33:26))+head*9
+  return [Y,Math.max(.6,Z-settle)]
  }
  grid(106,64,(u,v)=>{
   const X=416-317*cos(u*PI),a=2*PI*v,[Y,Z]=loft(X,a)
@@ -1013,7 +1047,7 @@ function render3D(t,depth,tilt,dt){
   const U=clamp(s+(.24*(Z-120)+5*side)*bell((X-101)/39),112,718)
   const V=spine(s)-133+radius(s)*arc
   const shade=lamp(nx,ny,nz)*(1-.007*press)*(1-.16*bell((X-224)/42)*bell((Math.abs(Y-303)-66)/38)*Math.max(0,top))
-  return vertex(X-nx*press,Y-ny*press,Z-nz*press,2*U,2*V,shade,code(X,Y,X<321?0:X>=572?4:1))
+  return vertex(X-nx*press,Y-ny*press,Math.max(.5,Z-nz*press),2*U,2*V,shade*(.64+.36*clamp(Z/45,0,1)),code(X,Y,X<321?0:X>=572?4:1))
  },0)
  grid(53,22,(u,v,i)=>{
   const a=v*PI*2,p=tail[i],q=tail[Math.max(0,i-1)],s=tail[Math.min(53,i+1)],dir=atan2(s.y-q.y,s.x-q.x)
@@ -1021,7 +1055,9 @@ function render3D(t,depth,tilt,dt){
   const nx=-sin(dir)*cos(a)-cos(dir)*sin(slope)*sin(a)
   const ny=cos(dir)*cos(a)-sin(dir)*sin(slope)*sin(a),nz=cos(slope)*sin(a)
   const r=(30+17*bell(u/.18)-8*u+(settings.long?10+6*bell((u-.57)/.36):0))*sqrt(Math.max(0,1-(Math.max(0,u-.91)/.09)**2))
-  return vertex(p.x+r*nx,p.y+r*ny,tailHeight(u)+r*nz,32+u*617,112+cos(a)*42,lamp(nx,ny,nz),code(p.x,p.y,2))
+  const h=tailHeight(u)+r*nz
+  const spread=r*(1+clamp(1-h/30,0,1)*(settings.long?.32:.13))
+  return vertex(p.x+spread*nx,p.y+spread*ny,Math.max(.5,h),32+u*617,112+cos(a)*42,lamp(nx,ny,nz)*(.63+.37*clamp(h/22,0,1)),code(p.x,p.y,2))
  },1)
 
  const dz=tilt*55
@@ -1030,8 +1066,8 @@ function render3D(t,depth,tilt,dt){
   ball(191-reach*.55,303+j*66,40,87,34,36,base,1)
   ball(123-reach,303+j*66,31,36,32,27,base,1)
   for(let n=-1;n<=1;n++)ball(98-reach,303+j*66+n*15,25,14,10,15,base,1)
-  ball(574,303+j*83*build,68,100,49,67,base,1)
-  ball(519,303+j*88*build,29,74,36,27,base,1)
+  ball(574,303+j*(83*build+(settings.long?13:0)),68,100,49,67,base,1)
+  ball(519,303+j*(88*build+(settings.long?14:0)),29,74,36,27,base,1)
   ball(109,303+j*18,99+dz,28,25,20,light)
   for(let k=0;k<4;k++)ball(81+k%2*2,303+j*(15+6*(k%2)),98+dz+Math.floor(k/2)*6,1.1,1.3,1.2,dark)
 
@@ -1043,7 +1079,7 @@ function render3D(t,depth,tilt,dt){
    const hollow=opening*bell((a-PI)/.63)
    const X=195-25*u+34*r*cos(a)+47*flickAngle*u-lip+w*(C*b.x+S*P*b.y)+19*hollow
    const Y=303+j*(56+42*u+38*r*sin(a)+15*flickAngle*u)+w*(-S*b.x+C*P*b.y)
-   const Z=174+88*u+dz+tilt*110*u-35*flickAngle*u-w*Q*b.y
+   const Z=165+88*u+dz+tilt*110*u-35*flickAngle*u-w*Q*b.y
    return vertex(X,Y,Z,410+55*cos(a),310+u*115,(inner?1.19-.64*hollow-.26*(1-u)+.1*j*sin(a):lamp(cos(a)*.55,j*sin(a),.46)*(1-.34*hollow)),code(187,303+j*66,3))
   }
   grid(22,44,(u,v)=>pinna(u,2*PI*v,false),0)
@@ -1058,12 +1094,12 @@ function render3D(t,depth,tilt,dt){
  vc.putImageData(pixels,0,0);ctx.drawImage(view,-offsetU,-offsetV)
  for(const j of [-1,1])for(const w of whiskerSet[j>0?1:0]){
   const f=spread(j,t,tilt),l=w.length
-  const A=project(...pose(80+w.base,303+j*w.root,w.h+dz))
-  const B=project(...pose(63+w.bend,303+j*(47+25*l),w.h+w.rise+dz))
-  const E=project(...pose(83+lerp(112,-35,f)*l+w.bend,303+j*(26+(65+f*65)*l),w.h+w.rise*1.45-w.drop+dz+f*10))
+  const A=project(...pose(80+w.base,303+j*w.root,w.h+dz-9))
+  const B=project(...pose(63+w.bend,303+j*(47+25*l),w.h+w.rise+dz-9))
+  const E=project(...pose(83+lerp(112,-35,f)*l+w.bend,303+j*(26+(65+f*65)*l),w.h+w.rise*1.45-w.drop+dz-9+f*10))
   whisker(A,B,E,j,w.weight)
  }
- const h=region==='tail'&&pull?project(tail[53].x,tail[53].y,47):project(hand.x,hand.y,region==='tail'?tailHeight(Math.max(0,lastRing)/53)+30:203+53*arch*bell((hand.x-465)/119)-depth*14)
+ const h=region==='tail'&&pull?project(tail[53].x,tail[53].y,47):project(hand.x,hand.y,region==='tail'?tailHeight(Math.max(0,lastRing)/53)+30:194+53*arch*bell((hand.x-465)/119)-depth*14)
  projectHand=[h[0]-offsetU,h[1]-offsetV]
 }
 
