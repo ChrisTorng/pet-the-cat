@@ -611,9 +611,9 @@ function drawTail(t,dt){
   const u=i/53
   if(!held&&idleTime>3.8&&region!=='tail'&&!drag&&!pinch){
    const phase=idleTime-3.8
-   const sweep=.98*sin(phase*.49)+.29*sin(phase*.83)
-   const curl=1.85*sin(phase*.38+1.1)*u*u
-   const desired=sweep+curl+.15*sin(phase*1.17-3*u)
+   const sweep=.37*sin(phase*.49)+.045*sin(phase*.83)
+   const curl=1.95*sin(phase*.38+1.1)*u*u
+   const desired=sweep+curl-.45*sin(phase*.38+1.1)+.15*sin(phase*1.17-3*u)
    arcs[i]+=deltaAngle(desired-arcs[i])*(1-exp(-dt*(1.28-.4*u)))
   }
   if(held){
@@ -734,7 +734,7 @@ function drawHand(X,Y,alpha,depth){
 
  ctx.drawImage(glove,0,0,448,778,-112,-68,224,389)
  // Continue the exact sleeve cross-section below the depth tile.
- ctx.drawImage(glove,0,776,448,2,-112,321,224,1800)
+ ctx.drawImage(glove,0,776,448,2,-112,320,224,1800)
  ctx.restore()
 }
 
