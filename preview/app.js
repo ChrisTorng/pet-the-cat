@@ -1,6 +1,7 @@
 import {clamp,lerp,spring,seeded,coats} from '../core.js';
+const raster=1140,mid=raster/2,offsetU=mid-523,offsetV=mid-313
 const $=id=>document.getElementById(id),canvas=$('cat'),ctx=canvas.getContext('2d'),W=1000,H=620;
-const settings={long:false,coat:0,size:1,build:1,night:false,sound:false};
+const settings={padSide:'right',long:false,coat:0,size:1,build:1,night:false,sound:false};
 try{Object.assign(settings,JSON.parse(localStorage.getItem('cat-preview-settings')||'{}'))}catch{}
 settings.coat=clamp(Math.floor(Number(settings.coat)||0),0,coats.length-1);settings.size=clamp(Number(settings.size)||1,.72,1.16);settings.build=clamp(Number(settings.build)||1,.8,1.22);
 function save(){try{localStorage.setItem('cat-preview-settings',JSON.stringify(settings))}catch{}}
@@ -136,6 +137,7 @@ let scale,ox,oy,angle,bg,vw,vh,dpr,upper,lower,left,right
 let expanded=true,timer,deep=false,orbit=true,yaw=-.82,pitch=.52,drag=null,fromPad=false
 const pad=$('pad'),panel=$('panel')
 let vertical=false,active='top',zoom=1,panX=0,panY=0
+const originX=570
 const views={front:[-PI/2,.24],left:[0,.27],right:[PI,.27],rear:[PI/2,.25],top:[0,PI/2]}
 function markView(name){
  active=name
@@ -149,18 +151,24 @@ function preset(name,hide=true){
 for(const k in views)$(k).onclick=()=>preset(k)
 $('zoom').onclick=()=>{zoom=1;panX=panY=0;layout()}
 $('fur').onclick=()=>{settings.long=!settings.long;rebuild();save();layout()}
+$('padSide').onclick=()=>{
+ settings.padSide=settings.padSide==='left'?'right':'left'
+ stop();save();layout()
+}
 function layout(){
  vertical=vh>vw*1.15;angle=0
  if(active==='top')yaw=vertical?PI/2:0
- document.body.classList.toggle('vertical',vertical)
- pad.setAttribute('aria-orientation',vertical?'vertical':'horizontal')
+ const onLeft=settings.padSide==='left'
+ document.body.classList.toggle('pad-left',onLeft)
+ $('padSide').textContent=onLeft?'撫摸帶 左':'撫摸帶 右'
+ $('padSide').title=onLeft?'移到右側':'移到左側'
  const bottom=parseFloat(getComputedStyle(panel).bottom)
  upper=Math.max(...['header','nav'].map(k=>document.querySelector(k).getBoundingClientRect().bottom))+(vh>500?27:4)
  lower=vh-bottom-(expanded?panel.offsetHeight+6:0)
- pad.style.top=(vertical?upper:lower-40)+'px'
- pad.style.height=vertical?Math.max(60,lower-upper)+'px':'40px'
- if(!vertical)lower-=46
- left=vertical?pad.getBoundingClientRect().right+5:8;right=vw-8
+ pad.style.top=upper+'px'
+ pad.style.height=Math.max(60,lower-upper)+'px'
+ const bounds=pad.getBoundingClientRect()
+ left=onLeft?bounds.right+5:8;right=onLeft?vw-8:bounds.left-5
  $('fur').textContent=settings.long?'長毛':'短毛'
  $('fur').setAttribute('aria-pressed',!!settings.long)
  fit()
@@ -169,8 +177,8 @@ function fit(){
  // Bound the projected head, shoulders, pelvis and resting tail independently.
  const c=cos(yaw),s=sin(yaw),p=sin(pitch),q=cos(pitch)
  let x0=1e5,x1=-1e5,y0=1e5,y1=-1e5
- for(const [x,y,z,rx,ry,rz] of [[174,303,136,117,120,158],[145,303,40,93,114,50],[370,303,110,192,125,122],[584,303,114,162,141,135],[842,319,44,151,130,48]]){
-  const u=(x-523)*c-(y-313)*s,v=((x-523)*s+(y-313)*c)*p-(z-104)*q
+ for(const [x,y,z,rx,ry,rz] of [[174,303,136,117,120,158],[145,303,40,93,114,50],[370,303,110,192,125,122],[584,303,114,162,141,135],[887,310,52,223,181,58]]){
+  const u=(x-originX)*c-(y-313)*s,v=((x-originX)*s+(y-313)*c)*p-(z-104)*q
   const w=hypot(rx*c,ry*s*settings.build),h=hypot(rx*s*p,ry*c*p*settings.build,rz*q)
   x0=Math.min(x0,u-w);x1=Math.max(x1,u+w);y0=Math.min(y0,v-h);y1=Math.max(y1,v+h)
  }
@@ -207,14 +215,14 @@ function comb(X,Y,dir,amount){
  for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){
   const cx=Math.round(X/15)+i,cy=Math.round(yy/15)+j
   const xx=cx*15,py=cy*15
-  if(Math.abs(py-spine(xx))>=radius(xx)-10)continue
+  if(Math.abs(py-spine(xx))>=radius(xx)+24)continue
   const k=cx*100+cy,old=groom.get(k)
   const w=bell(hypot(i,j)/2.2)*amount
-  groom.set(k,{xx,py,dir,z:fromPad||key?210:surfaceZ,strength:Math.min(1,(old?.strength||0)*.77+w)})
+  groom.set(k,{xx,py,dir,z:fromPad||key?210+53*arch*bell((X-465)/119):surfaceZ,strength:Math.min(1,(old?.strength||0)*.77+w)})
  }
 }
 // Stable roots in mesh coordinates. Draw only fibres on visible surfaces.
-const roots=new Float32Array(50000*8)
+const roots=new Float32Array(50000*8),normals=new Float32Array(50000*3)
 let strands=0
 function plant(A,B,C,D,n,seed,tail){
  if(strands+n*8>roots.length)return
@@ -230,40 +238,57 @@ function plant(A,B,C,D,n,seed,tail){
   roots[h+2]=A[2]+d*a+e*b+(A[2]+D[2]-B[2]-C[2])*a*b
   roots[h+3]=u*L;roots[h+4]=v*L
   roots[h+5]=p*R;roots[h+6]=q*R
-  roots[h+7]=tail?-1:seed>>>8
+  roots[h+7]=seed>>>8
+  const k=h/8*3
+  normals[k]=(d*q-v*e)*L*R
+  normals[k+1]=(u*e-d*p)*L*R
+  normals[k+2]=tail
  }
 }
 function groomSurface(dt){
+ const fade=exp(-dt*(settings.long?.38:1.12))
+ for(let i=0;i<54;i++)ringComb[i]*=fade
  for(const [k,g] of groom){
   g.strength*=exp(-dt*((settings.long?1.18:1.95)-.87*(1-cos(g.dir))*.5))
   if(g.strength<.04)groom.delete(k)
  }
  const C=cos(yaw),S=sin(yaw),P=sin(pitch),Q=cos(pitch)
  for(let i=0;i<strands;i+=8){
-  const x=roots[i],y=roots[i+1],z=roots[i+2],index=Math.round(y)*1080+Math.round(x)
+  const x=roots[i],y=roots[i+1],z=roots[i+2],index=Math.round(y)*raster+Math.round(x)
   if(Math.abs(zbuf[index]-z)>3.5||!rgba[index])continue
   if((ids[index]&2047)<165&&(ids[index]>>>22)===0)continue
-  const seed=roots[i+7]<0?i*31337:roots[i+7]
-  const u=x-540,v=(y-540)*P+z*Q
-  const X=523+u*C+v*S,Y=313-u*S+v*C
-  const g=groom.size?groom.get(Math.round(X/15)*100+Math.round((303+(Y-303)/settings.build)/15)):null
+  const seed=roots[i+7],k=i/8*3,ring=normals[k+2],nx=normals[k],ny=normals[k+1]
+  const u=x-mid,v=(y-mid)*P+z*Q
+  const X=originX+u*C+v*S,Y=313-u*S+v*C
+  const g=!ring&&groom.size?groom.get(Math.round(X/15)*100+Math.round((303+(Y-303)/settings.build)/15)):null
   const jitter=((seed&255)/255-.5)*.6
-  const drift=clamp((Y-303)*.005,-.51,.51)
+  const drift=ring?0:clamp((Y-303)*.005,-.51,.51)
   let tx=roots[i+3]-roots[i+5]*drift,ty=roots[i+4]-roots[i+6]*drift
-  let lift=.15,against=0
-  if(g&&Math.abs(g.z-(104-(y-540)*Q+z*P))<58){
+  let against=0
+  if(ring){
+   against=Math.max(0,-ringComb[ring])
+   tx*=1-1.92*against;ty*=1-1.92*against
+  }else if(g&&Math.abs(g.z-(104-(y-mid)*Q+z*P))<58){
    const a=g.strength
    against=(1-cos(g.dir))*.5*a
    tx=lerp(tx,cos(g.dir+yaw),a);ty=lerp(ty,sin(g.dir+yaw)*P,a)
-   lift+=against*.66
   }
-  const length=(settings.long?20:7)*(.5+(seed>>8&255)/420)*(X<236?(settings.long?.19:.43):1)*(1+against*.6)
-  const dx=tx+jitter*roots[i+5]+lift*(roots[i+4]*roots[i+5]-roots[i+3]*roots[i+6])*(x-540)/600
-  const dy=ty+jitter*roots[i+6]-lift*Q
+  // Tufts share an envelope in model space, with finer variation within each tuft.
+  const along=ring?ring*link:X
+  const wave=.62*sin(along*.17+1.8*sin(along*.093)+(ring?0:Y*.071))+.38*sin(along*.33+(ring?ring*.43:Y*.031))
+  const tuft=.5+.5*wave
+  const guard=((seed>>8&255)/255)**3
+  const face=ring?1:clamp((X-190)/102,settings.long?.18:.43,1)
+  const length=(settings.long?(ring?26:21):7)*(.55+.74*guard+.32*tuft)*face*(1+against*.55)
+  const lift=(settings.long?.28+.42*tuft+.24*guard:.2)+against*(.78+.33*tuft)+.25*arch
+  const dx=tx+jitter*roots[i+5]+lift*nx
+  const dy=ty+jitter*roots[i+6]+lift*ny-.07*Q
   const col=rgba[index],shade=(seed>>16&31)-14
   const color=(clamp((col&255)+shade,0,255)|clamp((col>>8&255)+shade,0,255)<<8|clamp((col>>16&255)+shade,0,255)<<16)
   for(let j=1;j<length;j++){
-   const k=Math.round(y+dy*j)*1080+Math.round(x+dx*j)
+   const px=Math.round(x+dx*j),py=Math.round(y+dy*j)
+   if(px<0||px>=raster||py<0||py>=raster)break
+   const k=py*raster+px
    if(zbuf[k]>z+j+2)continue
    const old=rgba[k]
    rgba[k]=old?0xff000000|((old&0xfefefe)+(color&0xfefefe))>>1:0xb8000000|color
@@ -278,14 +303,36 @@ function hit(X,Y){
  if(tail.some(p=>hypot(p.x-X,p.y-Y)<35))return 'tail'
  return null
 }
-function target(X,Y,down,pen=.5,part=null){
+// Tail combing is stored along the centreline, so it moves with each bend.
+const ringComb=new Float32Array(54)
+let lastRing=-1,irritation=0,arch=0,lash=0
+function stroke(distance){
+ if(rest||!distance)return
+ const effort=clamp(distance,-105,105)*pressure
+ irritation=clamp(irritation-effort*(effort<0?.0022:.00062),0,1)
+}
+function brushTail(i){
+ if(lastRing>=0&&i!==lastRing){
+  const step=Math.sign(i-lastRing)
+  stroke((i-lastRing)*link)
+  for(let j=lastRing;j!==i;j+=step){
+   for(let k=Math.max(0,j-3);k<=Math.min(53,j+3);k++)
+    ringComb[k]=lerp(ringComb[k],step,pressure*.82*bell((k-j)/2))
+  }
+ }
+ lastRing=i
+}
+function target(X,Y,down,pen=.5,part=null,ring=-1){
  const dist=hypot(X-x,Y-y),now=performance.now()
  const z=part||hit(X,Y)
  if(region===z&&z==="tail"&&dist>.4)swish=Math.min(1,swish+dist*.018)
  pressure=deep?1.12:!down?.33:touch?.44:clamp(.69+pen*.31,.7,1)
+ if(z==='tail'&&ring>=0)brushTail(ring)
+ else lastRing=-1
  if(z){
   if(!notice)$('hint').classList.add('used')
   if(region&&dist>.4&&z!=='tail'&&region!=='tail'){
+   if(z!=='head'&&region!=='head'&&dist<205&&(down||now-moved<140))stroke(X-x)
    const amount=Math.min(45,dist)
    mood=clamp(mood+amount*(z==='head'?.003:.002)*pressure,0,1)
    swish=Math.min(1,swish+amount*.025)
@@ -321,12 +368,18 @@ function react(dt,contact,weight){
   flick[j]=Math.max(0,flick[j]-dt)
   fan[j]*=exp(-dt*(feature==='whisker'&&contact?.5:1.55))
  }
- const rubbing=contact&&!key&&id!==null&&swish>.075
+ const tug=tailGrab&&tailMoved
+ const rubbing=contact&&!key&&id!==null&&(swish>.075||tug)
+ irritation=clamp(irritation+dt*(tug&&!rest?.36:rest?-.62:contact?-.075:-.23),0,1)
+ const bristle=clamp((irritation-.27)/.55,0,1)
+ arch=lerp(arch,bristle,1-exp(-dt*(bristle>arch?6:2.8)))
+ const angry=Math.max(clamp((irritation-.18)*1.4,0,1),warning||snap?1:0)
+ lash=lerp(lash,angry,1-exp(-dt*(angry>lash?9:2.4)))
  rest=Math.max(0,rest-dt)
  stress=clamp(stress+dt*(rubbing&&!rest?(deep?.49:region==='tail'?.35:.105)*(.42+swish)*(head?.7:1):-.42),0,1)
  if(notice>0&&(notice-=dt)<=0)$('hint').classList.add('used')
- if(!warning&&stress>.74){
-  warning=1.12;aimSide=y<303?-1:1;message('耳朵往後了，快鬆手！',1.2)
+ if(!warning&&!rest&&rubbing&&(stress>.74||irritation>.8)){
+  warning=1.12;aimSide=y<303?-1:1;message(irritation>.8&&!tug?'逆毛太多了，讓牠休息一下':'耳朵往後了，快鬆手！',1.2)
  }
  if(warning){
   if(!contact||id===null||(!rubbing&&stress<.58)){
@@ -341,10 +394,10 @@ function react(dt,contact,weight){
 }
 function twitch(j){
  const t=.45-flick[j>0?1:0]
- return (flick[j>0?1:0]?sin(t*31)*exp(-t*7):0)+(warning||snap?.72:0)
+ return (flick[j>0?1:0]?sin(t*31)*exp(-t*7):0)+(warning||snap?.72:.46*lash)
 }
 function spread(j,t,tilt){
- return clamp(.43+.11*sin(t*1.65)+3*tilt+.16*mood+fan[j>0?1:0]-.32*stress,0,1)
+ return clamp(.43+.11*sin(t*1.65)+3*tilt+.16*mood+fan[j>0?1:0]-.32*stress-.18*lash,0,1)
 }
 function feeler(X,Y){
  const reach=clamp(15/(scale*settings.size),14,26)
@@ -355,7 +408,7 @@ function nearTail(X,Y){
  let nearest=null,best=Infinity
  for(let i=13;i<tail.length;i++){
   const p=tail[i],q=orbit?project(p.x,p.y,tailHeight(i/53)):null
-  const dist=hypot((q?q[0]-17:p.x)-X,(q?q[1]-227:p.y)-Y)
+  const dist=hypot((q?q[0]-offsetU:p.x)-X,(q?q[1]-offsetV:p.y)-Y)
   if(dist>=best||dist>30+margin)continue
   // Disallow grabbing through the middle of the torso.
   const edge=orbit?!pick(X,Y)||!pick(X,Y+margin)||!pick(X,Y-margin)||!pick(X+margin,Y)||!pick(X-margin,Y):
@@ -378,8 +431,8 @@ function whisker(A,B,E,j,width){
   const t=n/48,s=1-t
   const x=s*s*A[0]+2*s*t*B[0]+t*t*E[0],y=s*s*A[1]+2*s*t*B[1]+t*t*E[1]
   const z=s*s*A[2]+2*s*t*B[2]+t*t*E[2]
-  const visible=z+1.5>=zbuf[Math.round(y)*1080+Math.round(x)]
-  if(visible&&n>6&&n%3===0)whiskers.push({X:x-17,Y:y-227,j})
+  const visible=z+1.5>=zbuf[Math.round(y)*raster+Math.round(x)]
+  if(visible&&n>6&&n%3===0)whiskers.push({X:x-offsetU,Y:y-offsetV,j})
   if(n%12===0||!visible){
    if(last)ctx.stroke()
    ctx.beginPath()
@@ -387,11 +440,11 @@ function whisker(A,B,E,j,width){
    ctx.strokeStyle='rgba(255,249,233,'+(.93-.48*t)+')'
   }
   if(visible){
-   if(!last)ctx.moveTo(x-17,y-227)
-   else if(n%12===0){ctx.moveTo(prevX,prevY);ctx.lineTo(x-17,y-227)}
-   else ctx.lineTo(x-17,y-227)
+   if(!last)ctx.moveTo(x-offsetU,y-offsetV)
+   else if(n%12===0){ctx.moveTo(prevX,prevY);ctx.lineTo(x-offsetU,y-offsetV)}
+   else ctx.lineTo(x-offsetU,y-offsetV)
   }
-  last=visible;prevX=x-17;prevY=y-227
+  last=visible;prevX=x-offsetU;prevY=y-offsetV
  }
  if(last)ctx.stroke()
 }
@@ -422,7 +475,7 @@ function point(e,start=false,initial=null){
  if(tailGrab||edge||start&&p?.part==='tail'){
   if(orbit){
    const d=(Y-313-72*cos(pitch))/Math.max(.32,sin(pitch)),u=X-523
-   X=523+u*cos(yaw)+d*sin(yaw);Y=313-u*sin(yaw)+d*cos(yaw)
+   X=originX+u*cos(yaw)+d*sin(yaw);Y=313-u*sin(yaw)+d*cos(yaw)
   }
   part='tail'
  }else if(w){
@@ -452,12 +505,24 @@ function point(e,start=false,initial=null){
   lastU=U;lastV=V
  }
  feature=next;side=j
+ let ring=-1
  if(start&&part==='tail'){
   tailMoved=false;tailStartX=e.clientX;tailStartY=e.clientY
   takeTail(X,Y,edge||p)
- }else if(tailGrab&&hypot(e.clientX-tailStartX,e.clientY-tailStartY)>5)tailMoved=true
+  ring=grasp
+ }else if(tailGrab&&!tailMoved){
+  const delta=hypot(e.clientX-tailStartX,e.clientY-tailStartY)
+  // Moving along visible rings grooms them. Crossing the contour pulls the last one.
+  if(p?.part==='tail'){
+   const next=closestRing(p.x,p.y)
+   if(delta>4&&next!==grasp){
+    takeTail(X,Y,p);tailStartX=e.clientX;tailStartY=e.clientY
+   }
+   ring=grasp
+  }else if(delta>5)tailMoved=true
+ }else if(!tailGrab&&part==='tail'&&p)ring=closestRing(p.x,p.y)
  if(orbit&&!part){region=null;return}
- target(X,Y,id!==null,e.pressure,part)
+ target(X,Y,id!==null,e.pressure,part,ring)
 }
 let lastU=0,lastV=0,whiskerX=0,whiskerY=0
 function begin(e){
@@ -531,25 +596,24 @@ function stop(){
  if(touchDelay){clearTimeout(touchDelay.timer);touchDelay=null}
  feature="";pull=null
  direct3D=null;earDrag=null
- region=null;id=null;key=null;drag=null;fromPad=false;tailGrab=false;swish=0
+ lastRing=-1;region=null;id=null;key=null;drag=null;fromPad=false;tailGrab=false;swish=0
  pad.classList.remove('active')
 
 }
 function slide(u,v=.5){
  const spot=pad.querySelector('i')
- spot.style.left=(vertical?v:u)*100+'%';spot.style.top=(vertical?u:v)*100+'%'
+ spot.style.left=v*100+'%';spot.style.top=u*100+'%'
  pad.setAttribute('aria-valuenow',Math.round(u*100));pad.classList.add('active')
- if(u<.76)target(139+u*744,303+(v-.5)*108*(vertical?-1:1),true,.5,u<.2?'head':u>.64?'rump':'back')
+ if(u<.7)target(139+u*800,303-(v-.5)*108,true,.5,u<.22?'head':u>.54?'rump':'back')
  else{
-  const p=tail[Math.min(53,Math.round(6+(u-.76)*195))]
-  if(p)target(p.x,p.y,true,.5,'tail')
+  const i=clamp(Math.round(6+(u-.7)*235),6,53),p=tail[i]
+  if(p)target(p.x,p.y,true,.5,'tail',i)
  }
 }
 function padMove(e,start=false){
  if(!fromPad||id!==e.pointerId)return
  const b=pad.getBoundingClientRect(),u=clamp((e.clientX-b.left)/b.width,0,1),v=clamp((e.clientY-b.top)/b.height,0,1)
- const along=vertical?v:u
- if(start===true&&along>=.87&&tail.length){
+ if(start===true&&v>=1-Math.max(.07,34/b.height)&&tail.length){
   const tip=tail[53]
   pull={x:e.clientX,y:e.clientY,tx:tip.x,ty:tip.y}
   takeTail(tip.x,tip.y,tip);tailMoved=false
@@ -558,14 +622,14 @@ function padMove(e,start=false){
   const dx=e.clientX-pull.x,dy=e.clientY-pull.y
   const progress=clamp(hypot(dx,dy)/95,0,1)
   tailMoved=progress>.03
-  const a=clamp((vertical?-dx:dy)*.009,-1,1)
-  target(lerp(pull.tx,rump.x+309*cos(a),progress),lerp(pull.ty,rump.y+309*sin(a),progress),true,.5,'tail')
+  const a=clamp(-dx*.009,-1.2,1.2)
+  target(lerp(pull.tx,rump.x+link*53*cos(a),progress),lerp(pull.ty,rump.y+link*53*sin(a),progress),true,.5,'tail')
   pad.classList.add('active')
   const spot=pad.querySelector('i')
-  spot.style.left=(vertical?.5:u)*100+'%';spot.style.top=(vertical?v:.5)*100+'%'
+  spot.style.left='50%';spot.style.top=v*100+'%'
   return
  }
- slide(along,vertical?u:v)
+ slide(v,u)
 }
 pad.onpointerdown=e=>{if(begin(e)){fromPad=true;padMove(e,true)}}
 pad.onpointermove=padMove
@@ -582,22 +646,44 @@ window.onkeydown=e=>{
  e.preventDefault();key=e.code;touch=false;if(settings.sound)initAudio()
 }
 window.onkeyup=e=>{if(key===e.code)stop()}
-const rump={x:686,y:303},link=5.8
+const rump={x:686,y:303},link=7.4
 let pull=null,tailMoved=false,tailStartX=0,tailStartY=0
 let grasp=53,offsetX=0,offsetY=0,sideSign=1
 const arcs=Array.from({length:53},(_,i)=>-.28+2.99*(i/53)**2)
 const deltaAngle=a=>atan2(sin(a),cos(a))
+function closestRing(X,Y){
+ let nearest=1,best=Infinity
+ for(const [i,p] of tail.entries()){
+  const d=hypot(X-p.x,Y-p.y)
+  if(d<best){nearest=Math.max(1,i);best=d}
+ }
+ return nearest
+}
+let heldTime=0,recoil=0
+const home=arcs.slice()
+let homeX=0,homeY=0
 function takeTail(X,Y,edge){
  tailGrab=true
- let best=Infinity
- for(const [i,p] of tail.entries()){
-  const d=hypot((edge?.x??X)-p.x,(edge?.y??Y)-p.y)
-  if(d<best){grasp=Math.max(1,i);best=d}
- }
+ grasp=closestRing(edge?.x??X,edge?.y??Y)
  offsetX=tail[grasp].x-X;offsetY=tail[grasp].y-Y
 }
 function drawTail(t,dt){
  const held=(tailGrab&&tailMoved)||key==='KeyT',n=tailGrab?grasp:53
+ if(held){
+  if(!heldTime){
+   homeX=rump.x;homeY=rump.y
+   for(let i=0;i<53;i++){
+    home[i]=arcs[i]
+    if(i<n){homeX+=link*cos(home[i]);homeY+=link*sin(home[i])}
+   }
+  }
+  heldTime+=dt;recoil=0
+ }else if(heldTime){
+  heldTime=0;recoil=1.22
+ }
+ // A brief yield, then a tug back toward the posture at the start of the pull.
+ const resist=clamp((heldTime-.27)*1.34,0,1)*(.39+.18*sin(heldTime*8)+.25*lash)
+ recoil=Math.max(0,recoil-dt)
  const dx=x+(tailGrab?offsetX:0)-rump.x,dy=y+(tailGrab?offsetY:0)-rump.y
  const reach=hypot(dx,dy)
  const straight=spring(bend,held?clamp(reach/(n*link),0,1):0,dt,108,17)
@@ -609,6 +695,11 @@ function drawTail(t,dt){
  tail=[{...rump}]
  for(let i=0;i<53;i++){
   const u=i/53
+  if(recoil){
+   const age=1.22-recoil
+   const rate=age>.12*u?8.2-3*u:0
+   arcs[i]+=deltaAngle(home[i]-arcs[i])*(1-exp(-dt*rate))
+  }
   if(!held&&idleTime>3.8&&region!=='tail'&&!drag&&!pinch){
    const phase=idleTime-3.8
    const sweep=.37*sin(phase*.49)+.045*sin(phase*.83)
@@ -617,17 +708,19 @@ function drawTail(t,dt){
    arcs[i]+=deltaAngle(desired-arcs[i])*(1-exp(-dt*(1.28-.4*u)))
   }
   if(held){
-   const tuck=sideSign*(.14+2.98*clamp((i-3)/35,0,1))
+   const tuck=sideSign*(.14+3.08*clamp((i-2)/28,0,1))
    const aim=heading+sideSign*(1-straight)*(i/n-.5)*2.6
-   const a=aim+deltaAngle(tuck-aim)*wrap
+   let a=aim+deltaAngle(tuck-aim)*wrap
+   a+=resist*deltaAngle(home[i]-a)
    arcs[i]+=deltaAngle(a-arcs[i])*(1-exp(-dt*(i<n?23:10)))
   }
-  const a=arcs[i]+(held?0:(warning||snap?.6*sin(t*14)*u:0)+.21*sin(t*1.85-3*u)*u+.14*sin(t*3)*u**4)
+  const a=arcs[i]
   X+=link*cos(a);Y+=link*sin(a);tail.push({x:X,y:Y})
  }
  if(held&&wrap<1){
   const pin=(a,b)=>{const dir=atan2(a.y-b.y,a.x-b.x);a.x=b.x+link*cos(dir);a.y=b.y+link*sin(dir)}
-  const goal={x:lerp(rump.x+dx,tail[n].x,wrap),y:lerp(rump.y+dy,tail[n].y,wrap)}
+  const goal={x:lerp(lerp(rump.x+dx,tail[n].x,wrap),homeX,resist),
+              y:lerp(lerp(rump.y+dy,tail[n].y,wrap),homeY,resist)}
   for(let pass=0;pass<5;pass++){
    tail[n]={...goal}
    for(let i=n-1;i>=0;i--)pin(tail[i],tail[i+1])
@@ -650,12 +743,17 @@ function drawTail(t,dt){
  let dir=arcs[0]
  for(let i=1;i<=53;i++){
   const u=i/53,p=tail[i-1]
-  const wanted=arcs[i-1]+(held?0:(warning||snap?.6*sin(t*14)*u:0)+.18*sin(t*1.85-3*u)*u+.13*sin(t*3)*u**4)
+  // Fast sweeps separated by pauses. The tip trails the base and follows through.
+  const phase=((t-.21*u)%1.81+1.81)%1.81
+  const sweep=bell((phase-.44)/.175)-.88*bell((phase-.86)/.145)+.55*bell((phase-1.24)/.113)
+  const whip=lash*(.26*u**3*sin(17*t-4*u)+lash*(.22+1.11*u)*sweep)
+  const flick=.18*sin(t*1.85-3*u)*u+.13*sin(t*3)*u**4
+  const wanted=arcs[i-1]+whip*(held?.52:1)+(held?0:flick+recoil*.16*sin((1.22-recoil)*13-3*u)*u)
   dir+=clamp(deltaAngle(wanted-dir),-.135,.135)
   tail[i]={x:p.x+link*cos(dir),y:p.y+link*sin(dir)}
  }
 }
-function tailHeight(u){return 31-8*u+(settings.long?8:0)+88*bell(u/.23)}
+function tailHeight(u){return 31-8*u+(settings.long?13:0)+88*bell(u/.23)}
 
 // Independent depth target so the fingers cannot occlude the cat's picking buffer.
 const glove=surface(448,800),gc=glove.getContext('2d'),handPixels=gc.createImageData(448,800)
@@ -667,7 +765,7 @@ function drawHand(X,Y,alpha,depth){
  const side=clamp((hand.y-303)/116,-1,1)
  const normal=clamp((surfaceZ-95)/113,0,1)
  const pitchHand=(1-sin(pitch))*.62*(.4+normal*.6)
- const aim=(mobile?-1.26:-.47)+.36*side*cos(yaw)+.24*sin(yaw)+.14*(X-523)/370
+ const aim=fromPad?(settings.padSide==='left'?1.29:-1.29):(mobile?-1.26:-.47)+.36*side*cos(yaw)+.24*sin(yaw)+.14*(X-523)/370
  wristAngle+=.22*deltaAngle(aim-wristAngle)
  wristRoll+=.2*(.15+.44*side*cos(yaw)+.28*sin(yaw)-wristRoll)
  const ca=cos(wristRoll),sa=sin(wristRoll),cp=cos(pitchHand),sp=sin(pitchHand)
@@ -729,7 +827,7 @@ function drawHand(X,Y,alpha,depth){
  digit(-29,base+44,-1,51,12,-.71+.14*curl,.04,true)
  gc.putImageData(handPixels,0,0)
  const s=Math.min(mobile?.88:1.08,1.24/(scale*settings.size))
- ctx.save();ctx.translate(X,Y);ctx.rotate(wristAngle);ctx.scale(s,s);ctx.globalAlpha=alpha
+ ctx.save();ctx.translate(X,Y);ctx.rotate(wristAngle);ctx.scale(fromPad&&settings.padSide==='left'?-s:s,s);ctx.globalAlpha=alpha
  spot(ctx,3,36,73,96,'#38191163')
 
  ctx.drawImage(glove,0,0,448,778,-112,-68,224,389)
@@ -739,24 +837,24 @@ function drawHand(X,Y,alpha,depth){
 }
 
 // Orthographic mesh renderer with a depth and contact buffer for each visible pixel.
-const view=surface(1080,1080),vc=view.getContext('2d'),pixels=vc.createImageData(1080,1080)
+const view=surface(raster,raster),vc=view.getContext('2d'),pixels=vc.createImageData(raster,raster)
 const rgba=new Uint32Array(pixels.data.buffer),zbuf=new Float32Array(rgba.length),ids=new Uint32Array(rgba.length)
 let textures=[],project,projectHand
 function pick(X,Y){
- const px=Math.round(X+17),py=Math.round(Y+227)
- if(px<0||px>=1080||py<0||py>=1080)return null
- const id=ids[py*1080+px],z=zbuf[py*1080+px]
+ const px=Math.round(X+offsetU),py=Math.round(Y+offsetV)
+ if(px<0||px>=raster||py<0||py>=raster)return null
+ const id=ids[py*raster+px],z=zbuf[py*raster+px]
  const d=(Y-313)*sin(pitch)+z*cos(pitch),u=X-523
  if(id&&(id>>>22)!==2&&(id>>>22)!==3){
-  const x=523+u*cos(yaw)+d*sin(yaw),y=313-u*sin(yaw)+d*cos(yaw)
+  const x=originX+u*cos(yaw)+d*sin(yaw),y=313-u*sin(yaw)+d*cos(yaw)
   return {x,y,z:104-(Y-313)*cos(pitch)+z*sin(pitch),part:(id>>>22)===0?'head':x>=572?'rump':'back'}
  }
- return id?{x:id&2047,y:(id>>11)&2047,part:['head','back','tail','head'][id>>>22],ear:(id>>>22)===3,z:104-(Y-313)*cos(pitch)+zbuf[py*1080+px]*sin(pitch)}:null
+ return id?{x:id&2047,y:(id>>11)&2047,part:['head','back','tail','head'][id>>>22],ear:(id>>>22)===3,z:104-(Y-313)*cos(pitch)+zbuf[py*raster+px]*sin(pitch)}:null
 }
 function triangle(A,B,C,tex){
  const isHand=A[6]===-1
  const target=isHand?handColors:rgba,depths=isHand?handDepth:zbuf
- const width=isHand?448:1080,height=isHand?800:1080
+ const width=isHand?448:raster,height=isHand?800:raster
  const [ax,ay]=A,bx=B[0]-ax,by=B[1]-ay,cx=C[0]-ax,cy=C[1]-ay,D=bx*cy-by*cx
  if(Math.abs(D)<.001)return
  const x0=Math.max(0,Math.ceil(Math.min(ax,B[0],C[0]))),x1=Math.min(width-1,Math.max(ax,B[0],C[0]))
@@ -802,7 +900,7 @@ function grid(rows,cols,vertex,tex){
   for(let j=0;j<=cols;j++){
    row.push(vertex(i/rows,j/cols,i))
    if(j===cols&&tex<2&&rows!==12&&rows!==20)row[j]=row[0]
-   if(i&&j&&tex<2&&rows>=53)plant(prev[j-1],row[j-1],prev[j],row[j],tex?4:6,(i*73856093)^(j*19349663),tex)
+   if(i&&j&&tex<2&&rows>=53)plant(prev[j-1],row[j-1],prev[j],row[j],tex?10:6,(i*73856093)^(j*19349663),tex?i:0)
    if(i&&j){triangle(prev[j-1],row[j-1],row[j],tex);triangle(prev[j-1],prev[j],row[j],tex)}
   }
   prev=row
@@ -832,7 +930,7 @@ function makeMat(){
 }
 let matPattern
 function ground(P,Q){
- ctx.save();ctx.translate(523,313+104*Q);ctx.scale(1,P);ctx.rotate(yaw);ctx.translate(-523,-313)
+ ctx.save();ctx.translate(523,313+104*Q);ctx.scale(1,P);ctx.rotate(yaw);ctx.translate(-originX,-313)
  ctx.fillStyle=matPattern??=makeMat()
  const reach=1400+(hypot(vw,vh)+hypot(panX,panY))/(scale*settings.size*P)
  ctx.fillRect(523-reach,313-reach,2*reach,2*reach)
@@ -847,7 +945,7 @@ function ground(P,Q){
 }
 function indent(X,Y,Z,depth){
  if(region==='tail'||feature==='ear'||depth<=0)return 0
- const hz=fromPad||key?212:surfaceZ
+ const hz=fromPad||key?212+53*arch*bell((X-465)/119):surfaceZ
  const d=((X-hand.x)/52)**2+((Y-hand.y)/52)**2+((Z-hz)/54)**2
  if(d>7)return 0
  const fluff=(settings.long?15:5)*clamp(depth/.55,0,1)
@@ -863,8 +961,8 @@ function render3D(t,depth,tilt,dt){
  strands=0;zbuf.fill(-9999);rgba.fill(0);ids.fill(0)
  const C=cos(yaw),S=sin(yaw),P=sin(pitch),Q=cos(pitch)
  project=(X,Y,Z)=>{
-  const u=X-523,v=Y-313,d=u*S+v*C
-  return [540+u*C-v*S,540+d*P-(Z-104)*Q,d*Q+(Z-104)*P]
+  const u=X-originX,v=Y-313,d=u*S+v*C
+  return [mid+u*C-v*S,mid+d*P-(Z-104)*Q,d*Q+(Z-104)*P]
  }
  const code=(X,Y,part)=>Math.round(X)|(clamp(Math.round(Y),0,2047)<<11)|(part<<22)
  const partIsHead=id=>(id>>>22)===0||(id>>>22)===3
@@ -894,8 +992,10 @@ function render3D(t,depth,tilt,dt){
   const coat=settings.long?12*clamp((X-192)/102,0,1)*taper:0
   const height=(94+8*shoulder+4*waist+11*hip+2*head)*taper
   const center=97+25*head+6*shoulder+6*hip+3*waist+tilt*65*head
-  const Y=spine(X)+side*(width*(1+(build-1)*(1-head*.81))+coat)*(1-.1*top*(1-head))
-  const Z=center+top*(height+coat+sin(t*1.93)*2*shoulder)
+  // Raise the lumbar spine, tapering to fixed shoulder and pelvis anchors.
+  const rise=arch*bell((X-465)/119)
+  const Y=spine(X)+side*(1-.062*rise)*(width*(1+(build-1)*(1-head*.81))+coat)*(1-.1*top*(1-head))
+  const Z=center+rise*(35+18*top)+top*(height+coat+sin(t*1.93)*2*shoulder)
   return [Y,Math.max(5,Z)]
  }
  grid(106,64,(u,v)=>{
@@ -904,7 +1004,9 @@ function render3D(t,depth,tilt,dt){
   const side=cos(a),top=sin(a)
   const endNormal=clamp(((y1-y2)*side+(z1-z2)*top)/2,-4,4)
   const norm=hypot(1,endNormal),nx=endNormal/norm,ny=side/norm,nz=top/norm
-  const press=indent(X,Y,Z,depth)*clamp((X-154)/136,0,1)
+  const mark=groom.size&&groom.get(Math.round(X/15)*100+Math.round((303+(Y-303)/build)/15))
+  const raised=mark&&Math.abs(mark.z-Z)<57?mark.strength*(1-cos(mark.dir))*.5:0
+  const press=indent(X,Y,Z,depth)*clamp((X-154)/136,0,1)-raised*(settings.long?12:3)*(.78+.22*sin(X*.4+a*4))
   const s=clamp(X,113,718)-bell((X-731)/42)*(31+.45*(Z-110))
   // Spread the flank texture along the arc instead of stretching the last row.
   const arc=Math.asin(clamp(side,-1,1))*.575*clamp((733-X)/66,0,1)**.5
@@ -915,10 +1017,10 @@ function render3D(t,depth,tilt,dt){
  },0)
  grid(53,22,(u,v,i)=>{
   const a=v*PI*2,p=tail[i],q=tail[Math.max(0,i-1)],s=tail[Math.min(53,i+1)],dir=atan2(s.y-q.y,s.x-q.x)
-  const slope=atan2(tailHeight(u+.009)-tailHeight(u-.009),5.54)
+  const slope=atan2(tailHeight(u+.009)-tailHeight(u-.009),link*.954)
   const nx=-sin(dir)*cos(a)-cos(dir)*sin(slope)*sin(a)
   const ny=cos(dir)*cos(a)-sin(dir)*sin(slope)*sin(a),nz=cos(slope)*sin(a)
-  const r=(30+17*bell(u/.18)-8*u+(settings.long?8:0))*sqrt(Math.max(0,1-(Math.max(0,u-.91)/.09)**2))
+  const r=(30+17*bell(u/.18)-8*u+(settings.long?10+6*bell((u-.57)/.36):0))*sqrt(Math.max(0,1-(Math.max(0,u-.91)/.09)**2))
   return vertex(p.x+r*nx,p.y+r*ny,tailHeight(u)+r*nz,32+u*617,112+cos(a)*42,lamp(nx,ny,nz),code(p.x,p.y,2))
  },1)
 
@@ -953,7 +1055,7 @@ function render3D(t,depth,tilt,dt){
  ball(82,303,112+dz,8,12,7,'#ad625a')
  ground(P,Q)
  groomSurface(dt)
- vc.putImageData(pixels,0,0);ctx.drawImage(view,-17,-227)
+ vc.putImageData(pixels,0,0);ctx.drawImage(view,-offsetU,-offsetV)
  for(const j of [-1,1])for(const w of whiskerSet[j>0?1:0]){
   const f=spread(j,t,tilt),l=w.length
   const A=project(...pose(80+w.base,303+j*w.root,w.h+dz))
@@ -961,8 +1063,8 @@ function render3D(t,depth,tilt,dt){
   const E=project(...pose(83+lerp(112,-35,f)*l+w.bend,303+j*(26+(65+f*65)*l),w.h+w.rise*1.45-w.drop+dz+f*10))
   whisker(A,B,E,j,w.weight)
  }
- const h=region==='tail'&&pull?project(tail[53].x,tail[53].y,47):project(hand.x,hand.y,region==='tail'?56:203-depth*14)
- projectHand=[h[0]-17,h[1]-227]
+ const h=region==='tail'&&pull?project(tail[53].x,tail[53].y,47):project(hand.x,hand.y,region==='tail'?tailHeight(Math.max(0,lastRing)/53)+30:203+53*arch*bell((hand.x-465)/119)-depth*14)
+ projectHand=[h[0]-offsetU,h[1]-offsetV]
 }
 
 function frame(now){
@@ -999,7 +1101,7 @@ function frame(now){
  swish*=exp(-dt*7)
  if(audio){
   const gain=settings.sound?(.05+.40*mood+.22*depth+.12*swish)*(.91+.09*sin(t*1.97)):0
-  audio.out.gain.setTargetAtTime(gain*(1-.9*stress)*(rest?.2:1),audio.ac.currentTime,.09)
+  audio.out.gain.setTargetAtTime(gain*(1-.9*Math.max(stress,lash))*(rest?.2:1),audio.ac.currentTime,.09)
  }
  requestAnimationFrame(frame)
 }

@@ -10,7 +10,9 @@ async function testPreview(browser){
  await page.route('**/preview/app.js*',async route=>{
   const response=await route.fetch()
   await route.fulfill({response,body:await response.text()+`
-  window.inspectCat=()=>({zoom,yaw,pitch,region,feature,active,tailGrab,tip:tail[53],earDrag,force:force.x,long:settings.long,pinch:!!pinch})
+  window.inspectCat=()=>({zoom,yaw,pitch,region,feature,active,tailGrab,tailMoved,arch,lash,irritation,recoil,
+   combed:Math.min(...ringComb),aligned:Math.max(...ringComb),tip:tail[53],
+   length:link*53,root:tail[0],connected:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),earDrag,force:force.x,long:settings.long,pinch:!!pinch})
   window.locatePart=part=>{
    for(let i=150;i<710;i+=3)for(let j=65;j<380;j+=3){
     const X=523+(j-ox)/(scale*settings.size),Y=313+(i-oy)/(scale*settings.size)
@@ -69,7 +71,7 @@ async function testPreview(browser){
  await page.locator('#top').click()
  await page.waitForTimeout(250)
  await page.screenshot({path:'screenshots/view-long.jpg',quality:80})
- await send('touchStart',{x:83,y:360})
+ await send('touchStart',{x:16,y:360})
  await send('touchMove',{x:174,y:253})
  const s=await state()
  assert.ok(s.pitch<1.5&&s.yaw!==start.yaw)
@@ -89,18 +91,34 @@ async function testPreview(browser){
  await page.locator('#panel').hover()
  await page.waitForTimeout(4850)
  assert.ok(await page.locator('#panel').isVisible())
+ await page.locator('#padSide').click()
+ assert.ok((await page.locator('#pad').boundingBox()).x<30)
+ assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cat-preview-settings')).padSide),'left')
+ await page.locator('#padSide').click()
  await page.locator('.coat').nth(3).click()
  assert.ok(await page.locator('#panel').isVisible())
  await page.keyboard.press('Escape')
  assert.equal(await page.locator('#panel').isVisible(),false)
  await page.locator('#top').click()
  const track=await page.locator('#pad').boundingBox()
- const px=track.x+track.width-18,py=track.y+20
+ assert.ok(track.x>1100)
+ const at=u=>({x:track.x+track.width/2,y:track.y+track.height*u})
+ await send('touchStart',at(.89))
+ await send('touchMove',at(.83));await send('touchMove',at(.74))
+ const against=await state()
+ assert.ok(!against.tailGrab&&against.combed<-.4,JSON.stringify(against))
+ await send('touchMove',at(.89))
+ assert.ok((await state()).aligned>.4)
+ await send('touchEnd')
+ const px=track.x+track.width/2,py=track.y+track.height-18
  await page.mouse.move(px,py);await page.mouse.down()
- await page.mouse.move(px-140,py,{steps:6});await page.waitForTimeout(500)
+ await page.mouse.move(px,py-140,{steps:6});await page.waitForTimeout(500)
  const pulled=await state()
  assert.ok(pulled.tailGrab&&pulled.tip.x>943,JSON.stringify(pulled))
  await page.mouse.up()
+ assert.ok(pulled.connected&&pulled.length>390)
+ assert.deepEqual(pulled.root,{x:686,y:303})
+ await page.waitForFunction(()=>inspectCat().recoil>0)
  await page.mouse.move(604,320);await page.mouse.down()
  await page.waitForTimeout(360)
  await page.screenshot({path:'screenshots/view-hand.jpg',quality:85})
@@ -108,6 +126,15 @@ async function testPreview(browser){
  await page.locator('#front').click()
  await page.waitForTimeout(400)
  await page.screenshot({path:'screenshots/view-silver.jpg',quality:85})
+ await page.locator('#left').click()
+ for(let i=0;i<2;i++){
+  await page.mouse.move(px,at(.68).y);await page.mouse.down()
+  await page.mouse.move(px,at(.24).y,{steps:9})
+  await page.mouse.up()
+ }
+ await page.waitForFunction(()=>inspectCat().arch>.23&&inspectCat().lash>.25,null,{timeout:2000})
+ await page.screenshot({path:'screenshots/view-bristle.jpg',quality:85})
+ assert.ok((await state()).connected)
  assert.deepEqual(errors,[])
  await page.close()
  console.log('preview passed')
