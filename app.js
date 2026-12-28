@@ -1,6 +1,7 @@
 import {clamp,lerp,spring,seeded,coats} from './core.js';
 const raster=1256,mid=raster/2,offsetU=mid-523,offsetV=mid-313
 const $=id=>document.getElementById(id),canvas=$('cat'),ctx=canvas.getContext('2d'),W=1000,H=620;
+const maxSize=Number($('size').max)
 const settings={padSide:'right',long:false,coat:0,size:1,build:1,night:false,sound:false};
 function preferences(key){
  try{return JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{return {}}
@@ -11,7 +12,7 @@ if(!saved.unified){
  Object.assign(settings,preferences('cat-preview-settings'),{unified:true})
  save()
 }
-settings.coat=clamp(Math.floor(Number(settings.coat)||0),0,coats.length-1);settings.size=clamp(Number(settings.size)||1,.72,1.16);settings.build=clamp(Number(settings.build)||1,.8,1.22);
+settings.coat=clamp(Math.floor(Number(settings.coat)||0),0,coats.length-1);settings.size=clamp(Number(settings.size)||1,.72,maxSize);settings.build=clamp(Number(settings.build)||1,.8,1.22);
 function save(){try{localStorage.setItem('cat-settings',JSON.stringify(settings))}catch{}}
 const {sin,cos,exp,hypot,atan2,PI,sqrt}=Math
 
@@ -195,15 +196,28 @@ function layout(){
  fit()
 }
 function fit(){
- // Bound the projected head, shoulders, pelvis and resting tail independently.
+ // Fixed envelopes keep the camera still while paws stretch and the tail swings.
  const c=cos(yaw),s=sin(yaw),p=sin(pitch),q=cos(pitch)
+ const coat=settings.long?1:0,build=settings.build
  let x0=1e5,x1=-1e5,y0=1e5,y1=-1e5
- for(const [x,y,z,rx,ry,rz] of [[174,303,136,117,120,158],[145,303,40,93,114,50],[370,303,110,192,125,122],[584,303,114,162,141,135],[932,310,52,265,198,58]]){
+ for(const [x,y,z,rx,ry,rz] of [
+  [174,303,136,131,151,171],                 // muzzle and ears
+  [145,303,40,101+14*coat,121,56],           // outstretched paws
+  [370,303,110,200,130*build+14+52*coat,144],
+  [584,303,114,166,141*build+19+61*coat,145],
+  [932,303,52,265+32*coat,192+44*coat,69]  // full reach plus loose tail hair
+ ]){
   const u=(x-originX)*c-(y-313)*s,v=((x-originX)*s+(y-313)*c)*p-(z-104)*q
-  const w=hypot(rx*c,ry*s*settings.build),h=hypot(rx*s*p,ry*c*p*settings.build,rz*q)
-  x0=Math.min(x0,u-w);x1=Math.max(x1,u+w);y0=Math.min(y0,v-h);y1=Math.max(y1,v+h)
+  const w=hypot(rx*c,ry*s),h=hypot(rx*s*p,ry*c*p,rz*q)
+  // At low camera angles the skirt spreads on the floor, outside the ellipsoid.
+  const groundEdge=v+z*q+hypot(rx*s,ry*c)*p
+  x0=Math.min(x0,u-w);x1=Math.max(x1,u+w)
+  y0=Math.min(y0,v-h);y1=Math.max(y1,v+h,groundEdge)
  }
- scale=Math.max(.05,Math.min((right-left)/(x1-x0+34),(lower-upper)/(y1-y0+26)))*zoom
+ // Drawing and hit testing both multiply scale by settings.size. Fit the
+ // largest slider value first. Only explicit wheel/pinch zoom can crop it.
+ const available=Math.min((right-left)/(x1-x0+34),(lower-upper)/(y1-y0+26))
+ scale=Math.max(.001,available)*zoom/maxSize
  ox=(left+right)/2+panX-(x0+x1)*.5*scale*settings.size
  oy=(upper+lower)/2+panY-(y0+y1)*.5*scale*settings.size
  const percent=Math.round(zoom*settings.size*100)+'%'
@@ -1493,8 +1507,14 @@ function sync(){document.body.classList.toggle('night',settings.night);$('night'
 coats.forEach(([name,base,light,dark,pattern],i)=>{const b=document.createElement('button');b.className='coat';b.title=name;b.setAttribute('aria-label',name);const swatch=document.createElement('span');swatch.className='swatch';b.append(swatch);swatch.style.background=pattern==='plain'?'radial-gradient(circle at 30% 25%,'+light+','+base+','+dark+')':'repeating-linear-gradient(115deg,'+base+' 0 7px,'+dark+' 8px 12px,'+light+' 13px 18px)';b.addEventListener('click',()=>{if(settings.coat===i)return;settings.coat=i;sync();rebuild();save()});$('coats').append(b)});
 for(const field of ['size','build'])$(field).addEventListener('input',e=>{settings[field]=Number(e.target.value);layout();save()});$('night').addEventListener('click',()=>{settings.night=!settings.night;sync();save()});$('sound').addEventListener('click',()=>{settings.sound=!settings.sound;if(settings.sound)initAudio();sync();save()});
 const fullButton=$('full')
+let wasFullscreen=false
 function fullState(){
  const active=!!(document.fullscreenElement||document.webkitFullscreenElement)
+ if(active&&!wasFullscreen){
+  zoom=1;panX=panY=0
+  syncViewport()
+ }
+ wasFullscreen=active
  const label=active?'退出全螢幕':'全螢幕'
  fullButton.setAttribute('aria-pressed',String(active))
  fullButton.setAttribute('aria-label',label)

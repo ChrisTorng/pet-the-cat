@@ -34,6 +34,10 @@ footer>*{flex:none}.palette,.sliders{width:100%}
 .sliders label{width:48%;white-space:nowrap}
 input[type=range]{width:68%;accent-color:var(--accent);height:28px;min-width:0}
 .actions button{height:34px}.icon{margin-right:5px}
+.actions{flex-wrap:wrap;max-width:100%}
+#github{display:inline-flex;align-items:center;gap:3px;min-height:34px;padding:0 7px;border-radius:18px;font-size:13px;font-weight:650;text-decoration:none}
+#github svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#github:hover,#github:focus-visible{background:#926e4820;text-decoration:underline;text-underline-offset:3px}
 .credit{font-size:11px}a{color:inherit}
 #pad{
  --rail:#fff7e7;--rail-ink:#402715;--rim:#885e37;--cap:#704123;

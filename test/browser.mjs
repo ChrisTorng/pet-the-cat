@@ -277,6 +277,57 @@ async function testMobileViewport(){
  await page.close()
  console.log('Mobile viewport, recovery and toolbar checks passed')
 }
+async function testDesktopFullscreen(){
+ // 1920 x 1080 at 150% display scaling, long fur, maximum size and build.
+ const page=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1.5})
+ await page.addInitScript(()=>localStorage.setItem('cat-settings',JSON.stringify({
+  unified:true,long:true,size:1.16,build:1.22,night:true,coat:12
+ })))
+ await page.route('**/app.js*',async route=>{
+  const response=await route.fetch()
+  await route.fulfill({response,body:await response.text()+`
+   window.visibleCat=()=>{
+    let x0=raster,y0=raster,x1=0,y1=0
+    for(let i=0;i<rgba.length;i++)if(rgba[i]){
+     const x=i%raster,y=Math.floor(i/raster)
+     x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)
+    }
+    const k=scale*settings.size
+    return {zoom,panX,panY,size:settings.size,long:settings.long,
+     margins:[ox+(x0-mid)*k-left,right-ox-(x1+1-mid)*k,oy+(y0-mid)*k-upper,lower-oy-(y1+1-mid)*k]}
+   }
+  `})
+ })
+ await page.goto('http://127.0.0.1:8000/')
+ const state=()=>page.evaluate(()=>visibleCat())
+ await page.locator('#top').click()
+ const check=async()=>{
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
+  const s=await state()
+  assert.ok(s.long&&s.size===1.16&&s.zoom===1&&!s.panX&&!s.panY,JSON.stringify(s))
+  assert.ok(s.margins.every(v=>v>=0),JSON.stringify(s))
+ }
+ await check()
+ await page.mouse.move(240,330)
+ await page.mouse.wheel(0,-180)
+ await page.waitForFunction(()=>visibleCat().zoom>1)
+ await page.locator('#full').click()
+ await page.waitForFunction(()=>!!document.fullscreenElement,null,{timeout:5000})
+ await check()
+ await page.screenshot({path:'screenshots/fullscreen.jpg',quality:84})
+ // Also exercise rotation, the opposite strip placement and manual close-up.
+ await page.locator('#menu').click()
+ await page.locator('#padSide').click()
+ for(const view of ['top','left','right','front','rear']){
+  await page.locator('#'+view).click()
+  await check()
+ }
+ await page.mouse.move(450,370);await page.mouse.wheel(0,-200)
+ await page.waitForFunction(()=>visibleCat().zoom>1)
+ await page.close()
+ console.log('Desktop fullscreen framing passed')
+}
+await testDesktopFullscreen()
 await testMobileViewport()
 await testCat(browser)
 
@@ -385,8 +436,12 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   await page.locator('#top').click()
  }
  await page.locator('#menu').click()
+ const repo=page.locator('#panel #github')
+ assert.equal(await repo.getAttribute('href'),'https://github.com/ChrisTorng/pet-the-cat')
+ assert.equal(await repo.getAttribute('target'),'_blank')
+ await repo.click({trial:true,timeout:3500})
  await page.locator('#night').click();await page.locator('.coat').nth(5).click();await page.waitForTimeout(300);assert.equal(await page.locator('.coat').nth(5).getAttribute('aria-pressed'),'true');assert.equal(await page.locator('body').evaluate(e=>e.classList.contains('night')),true);
  await page.screenshot({path:'screenshots/'+name+'-night.jpg',type:'jpeg',quality:78});assert.deepEqual(errors,[]);await page.close();console.log(name+' passed');
 }
 await browser.close();
-for(const name of ['eye-1','view-flank','view-bristle','view-hand','view-silver','view-top','view-front','view-rear','view-long','view-left','side-view','panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
+for(const name of ['fullscreen','eye-1','view-flank','view-bristle','view-hand','view-silver','view-top','view-front','view-rear','view-long','view-left','side-view','panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
