@@ -255,13 +255,12 @@ async function testMobileViewport(){
  await fitScreen(2.5)
  await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')))
  await fitScreen(2.5)
- // CDP accepts coordinates in visual viewport pixels for touch events.
- const t=await page.locator('#zoom').evaluate(el=>{
-  const r=el.getBoundingClientRect(),v=visualViewport
-  return {x:(r.left+r.width/2-v.offsetLeft)*v.scale,y:(r.top+r.height/2-v.offsetTop)*v.scale}
+ // Playwright taps in CSS pixels. Check hit testing as well as bounds.
+ await page.evaluate(()=>{
+  document.addEventListener('pointerdown',e=>window.tapped=e.target.closest('button')?.id||e.target.id,{once:true,capture:true})
  })
- await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[t]})
- await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+ await page.locator('#zoom').tap({timeout:4000})
+ assert.equal(await page.evaluate(()=>window.tapped),'zoom')
  await page.waitForFunction(()=>document.querySelector('#zoom span').textContent==='100%',null,{timeout:4000})
  await page.reload()
  await fitScreen(await page.evaluate(()=>visualViewport.scale))
