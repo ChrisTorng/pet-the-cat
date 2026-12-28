@@ -3,14 +3,21 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const browser=await chromium.launch({headless:true,executablePath:process.env.CAT_BROWSER});
 fs.mkdirSync('screenshots',{recursive:true});
-async function testPreview(browser){
+async function testCat(browser){
  const page=await browser.newPage({viewport:{width:390,height:740},hasTouch:true})
  const errors=[]
  page.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.stack)})
- await page.route('**/preview/app.js*',async route=>{
+ await page.route('**/app.js*',async route=>{
   const response=await route.fetch()
   await route.fulfill({response,body:await response.text()+`
-  window.inspectCat=()=>({zoom,yaw,pitch,region,feature,active,tailGrab,tailMoved,arch,lash,irritation,recoil,
+  window.eyePoint=sign=>{
+   let x=0,y=0,n=0
+   for(let i=0;i<eyeMask.length;i++)if(eyeMask[i]===sign&&ids[i]){
+    x+=i%raster;y+=Math.floor(i/raster);n++
+   }
+   return n?{x:ox+(x/n-mid)*scale*settings.size,y:oy+(y/n-mid)*scale*settings.size}:null
+  }
+  window.inspectCat=()=>({lids:[...lids],touchedEye,avoid,deep,pressure,inputType,retreat,zoom,yaw,pitch,region,feature,active,tailGrab,tailMoved,arch,lash,irritation,recoil,
    combed:Math.min(...ringComb),aligned:Math.max(...ringComb),tip:tail[53],padAcross,fromPad,contactZ,contactY:y,wristRoll,wristPitch,buried,
    length:link*53,root:tail[0],connected:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),earDrag,force:force.x,long:settings.long,pinch:!!pinch})
   window.locatePart=part=>{
@@ -24,7 +31,7 @@ async function testPreview(browser){
    }
   }`})
  })
- await page.goto('http://127.0.0.1:8000/preview/')
+ await page.goto('http://127.0.0.1:8000/')
  if(process.env.CAT_TEST_FONTS){
   for(const font of ['noto-sans-tc','noto-sans-symbols-2'])await page.addStyleTag({url:'/node_modules/@fontsource/'+font+'/400.css'})
   await page.addStyleTag({content:'body,button,input,#hint,.palette-title,.sliders,.credit{font-family:"Noto Sans TC","Noto Sans Symbols 2",sans-serif}'})
@@ -45,6 +52,7 @@ async function testPreview(browser){
    await send('touchStart',ear)
    await send('touchMove',{x:ear.x+18,y:ear.y+16})
    assert.ok((await state()).earDrag)
+   await page.waitForFunction(()=>Math.abs(inspectCat().avoid)>.06,null,{timeout:3000})
    await send('touchEnd')
   }
  }
@@ -73,6 +81,19 @@ async function testPreview(browser){
  await page.screenshot({path:'screenshots/view-long.jpg',quality:80})
  // A finger that starts inside the narrow rail can sweep all the way across.
  const rail=await page.locator('#pad').boundingBox()
+ const forceBox=await page.locator('#force').boundingBox()
+ const toggle=async()=>{
+  await send('touchStart',{x:forceBox.x+forceBox.width/2,y:forceBox.y+15})
+  await send('touchEnd')
+ }
+ await toggle()
+ await page.waitForFunction(()=>inspectCat().deep&&inspectCat().inputType==='touch',null,{timeout:2200})
+ await send('touchStart',{x:rail.x+20,y:rail.y+rail.height*.45})
+ assert.ok((await state()).pressure>1)
+ await send('touchEnd')
+ await toggle()
+ await page.waitForFunction(()=>!inspectCat().deep)
+
  const startX=rail.x+rail.width/2,lineY=rail.y+rail.height*.44
  const sweep=async x=>{
   await send('touchMove',{x,y:lineY})
@@ -82,6 +103,7 @@ async function testPreview(browser){
  await send('touchStart',{x:startX,y:lineY})
  await page.waitForFunction(()=>inspectCat().fromPad&&inspectCat().contactZ>185&&inspectCat().region==='back')
  const center=await state(),near=await sweep(startX-115)
+ assert.equal(near.pressure,.44)
  assert.ok(near.fromPad&&near.padAcross<-.95&&near.contactY>center.contactY+85,JSON.stringify(near))
  assert.equal(near.yaw,center.yaw)
  const far=await sweep(386)
@@ -117,7 +139,7 @@ async function testPreview(browser){
  assert.notEqual(await page.locator('#pad').evaluate(p=>getComputedStyle(p).backgroundColor),dark)
  await page.locator('#padSide').click()
  assert.ok((await page.locator('#pad').boundingBox()).x<30)
- assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cat-preview-settings')).padSide),'left')
+ assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cat-settings')).padSide),'left')
  await page.locator('#padSide').click()
  await page.locator('.coat').nth(3).click()
  assert.ok(await page.locator('#panel').isVisible())
@@ -146,10 +168,18 @@ async function testPreview(browser){
  assert.ok(pulled.connected&&pulled.length>=475)
  assert.deepEqual(pulled.root,{x:686,y:303})
  await page.waitForFunction(()=>inspectCat().recoil>0)
- await page.mouse.move(458,395);await page.mouse.down()
+ await page.mouse.move(458,395)
+ const label=()=>page.locator('#force').textContent()
+ assert.equal(await label(),'輕撫')
+ assert.ok((await state()).pressure<.5)
+ await page.mouse.down()
+ await page.mouse.move(463,397)
+ assert.equal(await label(),'深揉')
+ assert.ok((await state()).pressure>1)
  await page.waitForTimeout(360)
  await page.screenshot({path:'screenshots/view-hand.jpg',quality:85})
  await page.mouse.up()
+ assert.equal(await label(),'輕撫')
  await page.mouse.move(px,at(.42).y);await page.mouse.down()
  await page.mouse.move(px-91,at(.42).y,{steps:6})
  await page.waitForFunction(()=>inspectCat().buried>5&&Math.abs(inspectCat().wristRoll)>.2,null,{timeout:3500})
@@ -158,6 +188,24 @@ async function testPreview(browser){
  await page.locator('#front').click()
  await page.waitForTimeout(400)
  await page.screenshot({path:'screenshots/view-silver.jpg',quality:85})
+ for(const sign of [-1,1]){
+  await page.waitForFunction(()=>Math.abs(inspectCat().avoid)<.03)
+  const eye=await page.evaluate(sign=>eyePoint(sign),sign)
+  assert.ok(eye)
+  await page.mouse.move(eye.x,eye.y);await page.mouse.down()
+  const blink=await state()
+  assert.equal(blink.touchedEye,sign,JSON.stringify(blink))
+  assert.ok(blink.lids.every(v=>v<.15))
+  await page.waitForFunction(j=>{
+   const {lids}=inspectCat()
+   return lids[j]<.02&&lids[1-j]>.16&&lids[1-j]<.42
+  },sign===1?1:0,{timeout:4000})
+  await page.screenshot({path:'screenshots/eye-'+sign+'.jpg',quality:85})
+  await page.waitForFunction(()=>inspectCat().retreat>0&&Math.abs(inspectCat().avoid)>.18,null,{timeout:5000})
+  await page.mouse.up()
+  await page.waitForFunction(()=>inspectCat().retreat===0&&Math.abs(inspectCat().avoid)<.03)
+ }
+
  await page.locator('#left').click()
  for(let i=0;i<2;i++){
   await page.mouse.move(px,at(.68).y);await page.mouse.down()
@@ -169,9 +217,13 @@ async function testPreview(browser){
  assert.ok((await state()).connected)
  assert.deepEqual(errors,[])
  await page.close()
- console.log('preview passed')
+ console.log('interaction passed')
 }
-await testPreview(browser)
+const legacy=await browser.newPage()
+await legacy.goto('http://127.0.0.1:8000/preview/?v=41')
+await legacy.waitForURL('http://127.0.0.1:8000/')
+await legacy.close()
+await testCat(browser)
 
 for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390,844,true],['landscape',844,390,true],['small-mobile',320,640,true],['compact',355,579,true]]){
  const page=await browser.newPage({viewport:{width,height},hasTouch:touch,deviceScaleFactor:1});const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.stack)});
@@ -187,19 +239,10 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  await page.waitForTimeout(400);
  const bounds=await page.locator('canvas').boundingBox();assert.deepEqual(bounds,{x:0,y:0,width,height});assert.equal(await page.locator('.coat').count(),13);
  const scene=()=>page.evaluate(()=>readCat())
- const floorPoint=async(x,y)=>page.evaluate(([x,y])=>{
-  const p=new DOMPoint(x,y).matrixTransform(window.floorMatrix.inverse())
-  return [p.x,p.y]
- },[x,y])
- const follows=async(p,x,y)=>{
-  await page.waitForFunction(([p,x,y])=>{
-   const q=new DOMPoint(...p).matrixTransform(window.floorMatrix)
-   return Math.hypot(q.x-x,q.y-y)<1
-  },[p,x,y],{timeout:2500})
- }
+ const floor=()=>page.evaluate(()=>window.floorMatrix.toString())
  const checkLayout=async()=>{
   const s=await scene()
-  const len=s.angle?s.lower-s.upper:s.right-s.left
+  const len=s.yaw?s.lower-s.upper:s.right-s.left
   assert.ok(s.scale*950<=len+2,JSON.stringify(s))
   if(s.expanded)assert.ok((await page.locator('#panel').boundingBox()).y>=s.lower-2)
  }
@@ -215,12 +258,10 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   await page.locator('#menu').click()
  }
  if(name==='desktop'){
-  const {ox,oy,scale}=await page.evaluate(()=>readCat())
+  const {ox,oy,scale}=await scene()
   const move=(x,y)=>page.mouse.move(ox+(x-523)*scale,oy+(y-313)*scale)
-  await move(186,380);await page.mouse.down()
-  assert.equal((await scene()).feature,'ear')
-  await page.mouse.up()
   const w=(await scene()).whiskers.at(-1)
+  assert.ok(w)
   await move(w.X,w.Y);await page.mouse.down()
   assert.equal((await scene()).feature,'whisker')
   await move(w.X+34,w.Y)
@@ -228,20 +269,19 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   await move(w.X-8,w.Y)
   assert.ok((await scene()).fan[1]>0)
   await page.mouse.up()
-  await move(510,300);await page.mouse.down();await page.waitForTimeout(750)
-  assert.equal(await page.evaluate(()=>readCat().region),'back')
-  assert.ok(await page.evaluate(()=>readCat().depth>.55))
-  await page.mouse.up();await page.waitForTimeout(500)
-  assert.ok(await page.evaluate(()=>readCat().depth<.1))
-  const tail=await page.evaluate(()=>readCat().tail)
-  await move(tail.x,tail.y);await page.mouse.down();await move(962,310);await page.waitForTimeout(470)
-  assert.ok(await page.evaluate(()=>readCat().bend>.7))
+  await page.mouse.move(ox-140*scale,oy);await page.mouse.down()
+  await page.waitForFunction(()=>readCat().region==='back'&&readCat().depth>.85)
+  await page.mouse.up()
+  await page.waitForFunction(()=>readCat().depth<.1)
+  const tail=(await scene()).tail
+  await move(tail.x-89,tail.y);await page.mouse.down()
+  await move(1080,305);await page.waitForTimeout(450)
   for(const [X,Y] of [[721,118],[735,496],[615,300]]){
-   await move(X,Y);await page.waitForTimeout(230)
+   await move(X,Y);await page.waitForTimeout(200)
    const s=await scene()
    assert.equal(s.region,'tail');assert.deepEqual(s.root,{x:686,y:303});assert.ok(s.segments)
   }
-  await page.mouse.up();await page.waitForTimeout(500)
+  await page.mouse.up()
  }
  // Actual coat compositing timings, rather than the duration of the Playwright click.
  const times=await page.evaluate(async()=>{const out=[];for(const i of [1,3,10,5,0]){const before=performance.now();document.querySelectorAll('.coat')[i].click();if(document.querySelector('canvas').dataset.renderedCoat!==String(i))throw Error('coat did not render');const elapsed=performance.now()-before;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));out.push({coat:i,handlerMs:Math.round(elapsed),paintMs:Math.round(performance.now()-before)})}return out});
@@ -251,62 +291,45 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   const session=await page.context().newCDPSession(page)
   const touch=(type,x,y)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:x?[{x,y,force:.6}]:[]})
   const {ox,oy,scale}=await page.evaluate(()=>readCat())
-  await touch('touchStart',ox,oy-330*scale)
-  assert.equal(await page.evaluate(()=>readCat().region),'head')
-  await touch('touchMove',ox,oy)
-  await page.waitForFunction(()=>readCat().region==='back'&&readCat().depth>.55)
+  await touch('touchStart',ox,oy-400*scale)
+  await page.waitForFunction(()=>readCat().region==='head')
+  await touch('touchMove',ox,oy-140*scale)
+  await page.waitForFunction(()=>readCat().region==='back'&&readCat().depth>.34)
   await touch('touchEnd')
   await page.waitForFunction(()=>!readCat().region&&readCat().depth<.1)
-  await touch('touchStart',ox-145,oy-50)
-  await touch('touchMove',ox+130,oy-50)
+  const before=await floor()
+  await touch('touchStart',18,oy)
+  await touch('touchMove',ox+100,oy-148)
   await touch('touchEnd')
-  assert.ok((await scene()).orbit&&(await scene()).pitch>2.6)
   await page.waitForTimeout(350)
+  assert.ok((await scene()).pitch<1.5)
+  assert.notEqual(await floor(),before)
   await page.screenshot({path:'screenshots/side-view.jpg',quality:80})
-  const p=await floorPoint(86,oy)
-  await touch('touchStart',86,oy)
-  await touch('touchMove',134,oy-16)
-  await follows(p,134,oy-16)
-  await touch('touchMove',66,oy+20)
-  await follows(p,66,oy+20)
-  await touch('touchEnd')
-  await page.locator('#orbit').click()
+  await page.locator('#top').click()
  }
  await page.locator('canvas').focus();await page.keyboard.down('Space');await page.waitForTimeout(950);await page.keyboard.up('Space');assert.equal(await page.locator('#hint').evaluate(e=>e.classList.contains('used')),true);
  if(name==='desktop'){await page.keyboard.down('Space');await page.waitForTimeout(700);await page.screenshot({path:'screenshots/petting.jpg',type:'jpeg',quality:78});await page.keyboard.up('Space');}
  if(name==='mobile'||name==='compact'){
   const b=await page.locator('#pad').boundingBox()
-  await page.locator('#force').click()
   await page.mouse.move(b.x+20,b.y+20);await page.mouse.down()
   await page.waitForFunction(()=>readCat().head>.05)
   await page.mouse.move(b.x+20,b.y+b.height*.48,{steps:8})
   await page.waitForFunction(()=>readCat().fromPad&&readCat().depth>1&&readCat().groom>0)
   await page.screenshot({path:'screenshots/side-'+name+'.jpg',quality:80})
-  await page.mouse.up();await page.locator('#force').click()
+  await page.mouse.up()
  }
  if(name==='desktop'){
   assert.equal(await page.locator('#curl').count(),0)
-  await page.locator('#orbit').click()
-  await page.waitForFunction(()=>readCat().orbit)
+  const before=await floor(),yaw=(await scene()).yaw
+  await page.mouse.move(85,185);await page.mouse.down();await page.mouse.move(229,148,{steps:6});await page.mouse.up()
+  await page.waitForTimeout(300)
+  assert.notEqual((await scene()).yaw,yaw);assert.notEqual(await floor(),before)
   await page.screenshot({path:'screenshots/orbit.jpg',quality:80})
-  const shot=await scene()
-  await page.mouse.move(shot.ox+(shot.sample[0]-540)*shot.scale,shot.oy+(shot.sample[1]-540)*shot.scale)
-  await page.mouse.down()
-  await page.waitForFunction(()=>readCat().region==='head'&&readCat().head>.04&&readCat().closed>.9)
-  await page.mouse.up()
-  const p=await floorPoint(120,158)
-  await page.mouse.move(120,158);await page.mouse.down();await page.mouse.move(255,137,{steps:6})
-  await follows(p,255,137)
-  await page.mouse.up()
-  assert.notEqual((await scene()).yaw,shot.yaw)
-  await page.locator('#orbit').click()
-  await page.mouse.move(100,125);await page.mouse.down();await page.mouse.move(200,127);await page.mouse.up()
-  assert.equal((await scene()).orbit,true)
-  await page.locator('#orbit').click()
+  await page.locator('#top').click()
  }
  await page.locator('#menu').click()
  await page.locator('#night').click();await page.locator('.coat').nth(5).click();await page.waitForTimeout(300);assert.equal(await page.locator('.coat').nth(5).getAttribute('aria-pressed'),'true');assert.equal(await page.locator('body').evaluate(e=>e.classList.contains('night')),true);
  await page.screenshot({path:'screenshots/'+name+'-night.jpg',type:'jpeg',quality:78});assert.deepEqual(errors,[]);await page.close();console.log(name+' passed');
 }
 await browser.close();
-for(const name of ['view-flank','view-bristle','view-hand','view-silver','view-top','view-front','view-rear','view-long','view-left','side-view','panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
+for(const name of ['eye-1','view-flank','view-bristle','view-hand','view-silver','view-top','view-front','view-rear','view-long','view-left','side-view','panel','side-compact','orbit','desktop','landscape','mobile','petting','desktop-night']){const data=fs.readFileSync('screenshots/'+name+'.jpg').toString('base64');for(let i=0;i<data.length;i+=1200)console.log('CATSHOT:'+name+':'+data.slice(i,i+1200))}
