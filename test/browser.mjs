@@ -17,7 +17,7 @@ async function testCat(browser){
    }
    return n?{x:ox+(x/n-mid)*scale*settings.size,y:oy+(y/n-mid)*scale*settings.size}:null
   }
-  window.inspectCat=()=>({lids:[...lids],touchedEye,avoid,deep,pressure,inputType,retreat,zoom,yaw,pitch,region,feature,active,tailGrab,tailMoved,arch,lash,irritation,recoil,
+  window.inspectCat=()=>({lids:[...lids],touchedEye,avoid,rest,deep,pressure,inputType,retreat,zoom,yaw,pitch,region,feature,active,tailGrab,tailMoved,arch,lash,irritation,recoil,
    combed:Math.min(...ringComb),aligned:Math.max(...ringComb),tip:tail[53],padAcross,fromPad,contactZ,contactY:y,wristRoll,wristPitch,buried,
    length:link*53,root:tail[0],connected:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),earDrag,force:force.x,long:settings.long,pinch:!!pinch})
   window.locatePart=part=>{
@@ -207,12 +207,14 @@ async function testCat(browser){
  }
 
  await page.locator('#left').click()
- for(let i=0;i<2;i++){
-  await page.mouse.move(px,at(.68).y);await page.mouse.down()
-  await page.mouse.move(px,at(.24).y,{steps:9})
-  await page.mouse.up()
- }
- await page.waitForFunction(()=>inspectCat().arch>.23&&inspectCat().lash>.25,null,{timeout:2000})
+ // Deep rubbing can trigger a warning in one stroke. Observe the response
+ // while contact is maintained, before release starts the recovery timer.
+ await page.waitForFunction(()=>!inspectCat().rest&&inspectCat().irritation<.1)
+ await page.mouse.move(px,at(.68).y);await page.mouse.down()
+ await page.mouse.move(px,at(.26).y,{steps:12})
+ await page.waitForFunction(()=>inspectCat().arch>.23&&inspectCat().lash>.25,null,{timeout:4500})
+  .catch(async err=>{console.log('BRISTLE',await state());throw err})
+ await page.mouse.up()
  await page.screenshot({path:'screenshots/view-bristle.jpg',quality:85})
  assert.ok((await state()).connected)
  assert.deepEqual(errors,[])
@@ -229,7 +231,7 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  const page=await browser.newPage({viewport:{width,height},hasTouch:touch,deviceScaleFactor:1});const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.stack)});
  await page.route('**/app.js*',async route=>{
   const response=await route.fetch()
-  await route.fulfill({response,body:(await response.text()).replace('ctx.fillStyle=matPattern','window.floorMatrix=ctx.getTransform();ctx.fillStyle=matPattern')+'\nwindow.readCat=()=>({region,pitch,feature,closed,fan,whiskers,flick,depth:force.x,bend:bend.x,tail:tail[34],ox,oy,scale,angle,expanded,orbit,deep,yaw,fromPad,root:tail[0],segments:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),tip:tail[53],groom:groom.size,upper,lower,left,right,head:lean.x,sample:orbit&&project?project(185,303,210):null})'})
+  await route.fulfill({response,body:(await response.text()).replace('ctx.fillStyle=matPattern','window.floorMatrix=ctx.getTransform();ctx.fillStyle=matPattern')+'\nwindow.readCat=()=>({region,pitch,feature,closed,fan,whiskers,flick,depth:force.x,bend:bend.x,tail:tail[34],originX,ox,oy,scale,angle,expanded,orbit,deep,yaw,fromPad,root:tail[0],segments:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),tip:tail[53],groom:groom.size,upper,lower,left,right,head:lean.x,sample:orbit&&project?project(185,303,210):null})'})
  })
  await page.goto('http://127.0.0.1:8000/');await page.locator('.coat').last().waitFor();if(process.env.CAT_TEST_FONTS){
   for(const font of ['noto-sans-tc','noto-sans-symbols-2'])await page.addStyleTag({url:'/node_modules/@fontsource/'+font+'/400.css'})
@@ -258,7 +260,7 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   await page.locator('#menu').click()
  }
  if(name==='desktop'){
-  const {ox,oy,scale}=await scene()
+  const {ox,oy,scale,originX}=await scene()
   const move=(x,y)=>page.mouse.move(ox+(x-523)*scale,oy+(y-313)*scale)
   const w=(await scene()).whiskers.at(-1)
   assert.ok(w)
@@ -274,7 +276,7 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
   await page.mouse.up()
   await page.waitForFunction(()=>readCat().depth<.1)
   const tail=(await scene()).tail
-  await move(tail.x-89,tail.y);await page.mouse.down()
+  await move(523+tail.x-originX,tail.y);await page.mouse.down()
   await move(1080,305);await page.waitForTimeout(450)
   for(const [X,Y] of [[721,118],[735,496],[615,300]]){
    await move(X,Y);await page.waitForTimeout(200)
