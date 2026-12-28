@@ -161,7 +161,17 @@ function preset(name,hide=true){
  zoom=1;panX=panY=0;layout()
 }
 for(const k in views)$(k).onclick=()=>preset(k)
-$('zoom').onclick=()=>{zoom=1;panX=panY=0;layout()}
+const zoomButton=$('zoom'),zoomText=zoomButton.querySelector('span')
+function resetZoom(){
+ cancelGestures()
+ zoom=1;panX=panY=0
+ if(settings.size!==1){
+  settings.size=1;$('size').value=1;save()
+ }
+ show(false)
+ syncViewport()
+}
+zoomButton.onclick=resetZoom
 $('fur').onclick=()=>{settings.long=!settings.long;rebuild();save();layout()}
 $('padSide').onclick=()=>{
  settings.padSide=settings.padSide==='left'?'right':'left'
@@ -175,12 +185,11 @@ function layout(){
  $('padSide').textContent=onLeft?'撫摸帶 左':'撫摸帶 右'
  $('padSide').title=onLeft?'移到右側':'移到左側'
  const bottom=parseFloat(getComputedStyle(panel).bottom)
- upper=Math.max(...['header','nav'].map(k=>document.querySelector(k).getBoundingClientRect().bottom))+(vh>500?27:4)
+ upper=Math.max(...['header','nav'].map(k=>document.querySelector(k).offsetTop+document.querySelector(k).offsetHeight))+(vh>500?27:4)
  lower=vh-bottom-(expanded?panel.offsetHeight+6:0)
  pad.style.top=upper+'px'
  pad.style.height=Math.max(60,lower-upper)+'px'
- const bounds=pad.getBoundingClientRect()
- left=onLeft?bounds.right+5:8;right=onLeft?vw-8:bounds.left-5
+ left=onLeft?pad.offsetLeft+pad.offsetWidth+5:8;right=onLeft?vw-8:pad.offsetLeft-5
  $('fur').textContent=settings.long?'長毛':'短毛'
  $('fur').setAttribute('aria-pressed',!!settings.long)
  fit()
@@ -197,7 +206,12 @@ function fit(){
  scale=Math.max(.05,Math.min((right-left)/(x1-x0+34),(lower-upper)/(y1-y0+26)))*zoom
  ox=(left+right)/2+panX-(x0+x1)*.5*scale*settings.size
  oy=(upper+lower)/2+panY-(y0+y1)*.5*scale*settings.size
- $('zoom').textContent=Math.round(zoom*100)+'%'
+ const percent=Math.round(zoom*settings.size*100)+'%'
+ if(zoomText.textContent!==percent){
+  zoomText.textContent=percent
+  zoomButton.setAttribute('aria-label','縮放歸位，目前 '+percent)
+ }
+ zoomButton.toggleAttribute('data-changed',percent!=='100%'||Math.abs(panX)+Math.abs(panY)>1)
 }
 
 function show(open){
@@ -233,12 +247,41 @@ forceButton.onclick=e=>{
  settings.touchDeep=touchDeep=!touchDeep
  showForce('touch');save()
 }
-function resize(){
- vw=canvas.clientWidth;vh=canvas.clientHeight;dpr=Math.min(devicePixelRatio,2)
- canvas.width=vw*dpr;canvas.height=vh*dpr
+// A restored browser zoom can leave the layout viewport much larger than
+// the visible screen. Keep controls and the canvas in the same local space.
+const stage=document.querySelector('main'),viewport=window.visualViewport
+function syncViewport(){
+ const width=viewport?.width||innerWidth,height=viewport?.height||innerHeight
+ if(width<=0||height<=0)return
+ const ratio=Math.max(1,viewport?.scale||1,320/width)
+ const x=viewport?.offsetLeft||0,y=viewport?.offsetTop||0
+ stage.style.width=Math.round(width*ratio)+'px'
+ stage.style.height=Math.round(height*ratio)+'px'
+ stage.style.transform='translate('+x+'px,'+y+'px) scale('+(1/ratio)+')'
+ const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio,2)
+ if(vw!==w||vh!==h||dpr!==d){
+  vw=w;vh=h;dpr=d
+  canvas.width=vw*dpr;canvas.height=vh*dpr
+  panX=0;panY=0
+ }
  layout()
 }
-new ResizeObserver(resize).observe(canvas);resize()
+function localPoint(e){
+ const b=canvas.getBoundingClientRect()
+ return {clientX:(e.clientX-b.left)*vw/b.width,clientY:(e.clientY-b.top)*vh/b.height,
+  pointerId:e.pointerId,pointerType:e.pointerType,pressure:e.pressure}
+}
+let queued=false
+function scheduleViewport(){
+ if(queued)return
+ queued=true
+ requestAnimationFrame(()=>{queued=false;syncViewport()})
+}
+viewport?.addEventListener('resize',scheduleViewport)
+viewport?.addEventListener('scroll',scheduleViewport)
+window.addEventListener('resize',scheduleViewport)
+window.addEventListener('pageshow',scheduleViewport)
+syncViewport()
 const hand={x:450,y:300,alpha:0},force={x:0,v:0},bend={x:0,v:0},lift={x:0,v:0},lean={x:0,v:0}
 let x=450,y=300,id=null,region=null,last=performance.now(),moved=-1000,mood=0,key=null,pressure=0,tail=[],traces=[]
 
@@ -660,28 +703,66 @@ function magnify(start,factor){
  const r=zoom/start.zoom
  panX=start.panX+(start.x-(left+right)/2-start.panX)*(1-r)
  panY=start.panY+(start.y-(upper+lower)/2-start.panY)*(1-r)
+ // Shrinking from a different focal point must not leave the cat off screen.
+ const limit=Math.max(0,zoom-1)
+ panX=clamp(panX,-(right-left)*limit/2,(right-left)*limit/2)
+ panY=clamp(panY,-(lower-upper)*limit/2,(lower-upper)*limit/2)
  fit()
 }
 canvas.onwheel=e=>{
  e.preventDefault()
- magnify({zoom,panX,panY,x:e.clientX,y:e.clientY},exp(-e.deltaY*.0017))
+ const {clientX:x,clientY:y}=localPoint(e)
+ magnify({zoom,panX,panY,x,y},exp(-e.deltaY*.0017))
 }
+// Track both fingers across the canvas, strip and toolbar. A pinch owns
+// the gesture until all fingers lift; it never starts an accidental drag.
+function cancelGestures(){
+ touches.clear();pinch=null;stop()
+ hand.alpha=force.x=force.v=0
+}
+function trackFinger(e){
+ const p=localPoint(e)
+ touches.set(e.pointerId,{x:p.clientX,y:p.clientY})
+}
+const pinchedIds=new Set()
+document.addEventListener('pointerdown',e=>{
+ if(e.pointerType!=='touch')return
+ if(!touches.size)pinchedIds.clear()
+ else pinchedIds.delete(e.pointerId)
+ trackFinger(e)
+ if(touches.size<2&&!pinch)return
+ for(const pointer of touches.keys())pinchedIds.add(pointer)
+ if(touches.size===2){
+  stop();clearTimeout(timer);hand.alpha=force.x=force.v=0
+  if(expanded)show(false)
+  pinch={...pair(),zoom,panX,panY}
+ }
+ e.preventDefault();e.stopPropagation()
+},true)
+document.addEventListener('pointermove',e=>{
+ if(!touches.has(e.pointerId))return
+ trackFinger(e)
+ if(!pinch)return
+ if(touches.size===2)magnify(pinch,pair().d/pinch.d)
+ e.stopPropagation()
+},true)
+function finishFinger(e){
+ if(!touches.delete(e.pointerId)||!pinch)return
+ if(!touches.size){pinch=null;stop()}
+ else if(touches.size===2)pinch={...pair(),zoom,panX,panY}
+ e.stopPropagation()
+}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])
+ document.addEventListener(type,finishFinger,true)
+document.addEventListener('click',e=>{
+ if(pinchedIds.delete(e.pointerId)){e.preventDefault();e.stopPropagation()}
+},true)
 canvas.onpointerdown=e=>{
  if(expanded){show(false);stop();return}
- if(e.pointerType==='touch'){
-  touches.set(e.pointerId,{x:e.clientX,y:e.clientY})
-  canvas.setPointerCapture(e.pointerId)
-  if(touches.size>=2){
-   if(touches.size===2){
-    stop();clearTimeout(timer);hand.alpha=force.x=force.v=0
-    pinch={...pair(),zoom,panX,panY}
-   }
-   return
-  }
- }
  if(!pinch&&begin(e)){
-  if(touch)touchDelay={e,hit:pick(...coords(e)),timer:setTimeout(()=>activateTouch(),80)}
-  else point(e,true)
+  const p=localPoint(e)
+  if(touch)touchDelay={e:p,hit:pick(...coords(p)),timer:setTimeout(()=>activateTouch(),80)}
+  else point(p,true)
  }
 }
 function activateTouch(){
@@ -693,21 +774,17 @@ function activateTouch(){
 canvas.onpointermove=e=>{
  if(id===null&&e.pointerType==='mouse')showForce('mouse')
  if(expanded&&id===null)return
- if(touches.has(e.pointerId))touches.set(e.pointerId,{x:e.clientX,y:e.clientY})
- if(pinch){if(touches.size===2)magnify(pinch,pair().d/pinch.d);return}
+ if(pinch)return
+ const p=localPoint(e)
  if(touchDelay&&id===e.pointerId){
-  if(hypot(e.clientX-touchDelay.e.clientX,e.clientY-touchDelay.e.clientY)<4)return
+  if(hypot(p.clientX-touchDelay.e.clientX,p.clientY-touchDelay.e.clientY)<4)return
   activateTouch()
  }
- if(!fromPad&&(e.pointerType==='mouse'||id===e.pointerId))point(e)
+ if(!fromPad&&(e.pointerType==='mouse'||id===e.pointerId))point(p)
 }
 canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
  if(e.type==='pointerup'&&id===e.pointerId)activateTouch()
- touches.delete(e.pointerId)
- if(pinch){
-  if(!touches.size){pinch=null;stop()}
-  else if(touches.size===2)pinch={...pair(),zoom,panX,panY}
- }else if(id===e.pointerId)stop()
+ if(id===e.pointerId)stop()
 }
 
 function stop(){
@@ -779,7 +856,7 @@ function slide(u,v=.5){
 }
 function padMove(e,start=false){
  if(!fromPad||id!==e.pointerId)return
- const b=pad.getBoundingClientRect(),v=clamp((e.clientY-b.top)/b.height,0,1)
+ const b={top:pad.offsetTop,height:pad.offsetHeight},v=clamp((e.clientY-b.top)/b.height,0,1)
  if(start===true&&v>=1-Math.max(.07,34/b.height)&&tail.length){
   const tip=tail[53]
   pull={x:e.clientX,y:e.clientY,tx:tip.x,ty:tip.y}
@@ -808,10 +885,10 @@ function padMove(e,start=false){
 pad.onpointerdown=e=>{
  if(begin(e)){
   region=null;feature='';lastRing=-1;direct3D=null
-  showForce(e.pointerType,true);fromPad=true;padMove(e,true)
+  showForce(e.pointerType,true);fromPad=true;padMove(localPoint(e),true)
  }
 }
-pad.onpointermove=padMove
+pad.onpointermove=e=>{if(fromPad)padMove(localPoint(e))}
 pad.onkeydown=e=>{
  if(!e.key.startsWith('Arrow'))return
  e.preventDefault();fromPad=true;slide(clamp(+pad.getAttribute('aria-valuenow')/100+(['ArrowDown','ArrowRight'].includes(e.key)?.05:-.05),0,1))
@@ -819,7 +896,8 @@ pad.onkeydown=e=>{
 pad.onkeyup=pad.onblur=()=>{if(fromPad&&id===null)stop()}
 for(const el of [pad])el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{if(id===e.pointerId)stop()}
 canvas.onpointerleave=()=>{if(id===null&&!key)stop()}
-window.addEventListener('blur',()=>{touches.clear();pinch=null;stop()})
+window.addEventListener('blur',cancelGestures)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelGestures();else scheduleViewport()})
 window.onkeydown=e=>{
  if(!['Space','KeyT'].includes(e.code)||e.target.closest('input,button,a')||id!==null)return
  e.preventDefault();key=e.code;touch=false;showForce('keyboard');if(settings.sound)initAudio()
@@ -1413,4 +1491,27 @@ let audio=null;function initAudio(){if(audio){audio.ac.resume().catch(()=>{});re
  osc.start();pulse.start();noise.start();audio={ac,out};ac.resume().catch(()=>{})}catch{}}
 function sync(){document.body.classList.toggle('night',settings.night);$('night').setAttribute('aria-pressed',String(settings.night));$('night').querySelector('.icon').textContent=settings.night?'☀':'☾';$('night').querySelector('.action-label').textContent=settings.night?'日間':'夜間';$('coat-name').textContent=coats[settings.coat][0];$('sound').setAttribute('aria-pressed',String(settings.sound));$('size').value=settings.size;$('build').value=settings.build;[...$('coats').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===settings.coat)))}
 coats.forEach(([name,base,light,dark,pattern],i)=>{const b=document.createElement('button');b.className='coat';b.title=name;b.setAttribute('aria-label',name);const swatch=document.createElement('span');swatch.className='swatch';b.append(swatch);swatch.style.background=pattern==='plain'?'radial-gradient(circle at 30% 25%,'+light+','+base+','+dark+')':'repeating-linear-gradient(115deg,'+base+' 0 7px,'+dark+' 8px 12px,'+light+' 13px 18px)';b.addEventListener('click',()=>{if(settings.coat===i)return;settings.coat=i;sync();rebuild();save()});$('coats').append(b)});
-for(const field of ['size','build'])$(field).addEventListener('input',e=>{settings[field]=Number(e.target.value);layout();save()});$('night').addEventListener('click',()=>{settings.night=!settings.night;sync();save()});$('sound').addEventListener('click',()=>{settings.sound=!settings.sound;if(settings.sound)initAudio();sync();save()});$('full').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else return}catch{}});sync();preset('top',false);requestAnimationFrame(frame);
+for(const field of ['size','build'])$(field).addEventListener('input',e=>{settings[field]=Number(e.target.value);layout();save()});$('night').addEventListener('click',()=>{settings.night=!settings.night;sync();save()});$('sound').addEventListener('click',()=>{settings.sound=!settings.sound;if(settings.sound)initAudio();sync();save()});
+const fullButton=$('full')
+function fullState(){
+ const active=!!(document.fullscreenElement||document.webkitFullscreenElement)
+ const label=active?'退出全螢幕':'全螢幕'
+ fullButton.setAttribute('aria-pressed',String(active))
+ fullButton.setAttribute('aria-label',label)
+ fullButton.title=label
+ scheduleViewport()
+}
+document.addEventListener('fullscreenchange',fullState)
+document.addEventListener('webkitfullscreenchange',fullState)
+fullButton.onclick=async()=>{
+ cancelGestures()
+ show(false)
+ const entering=!(document.fullscreenElement||document.webkitFullscreenElement)
+ const node=entering?document.documentElement:document
+ const toggle=entering?node.requestFullscreen||node.webkitRequestFullscreen:node.exitFullscreen||node.webkitExitFullscreen
+ if(!toggle){message('此瀏覽器不支援全螢幕',3);return}
+ try{await toggle.call(node);fullState()}
+ catch{message(entering?'瀏覽器未允許全螢幕':'請用系統返回鍵退出全螢幕',3)}
+}
+fullState()
+sync();preset('top',false);requestAnimationFrame(frame);

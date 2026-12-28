@@ -17,7 +17,7 @@ async function testCat(browser){
    }
    return n?{x:ox+(x/n-mid)*scale*settings.size,y:oy+(y/n-mid)*scale*settings.size}:null
   }
-  window.inspectCat=()=>({lids:[...lids],touchedEye,avoid,rest,deep,pressure,inputType,retreat,zoom,yaw,pitch,region,feature,active,tailGrab,tailMoved,arch,lash,irritation,recoil,
+  window.inspectCat=()=>({lids:[...lids],touchedEye,avoid,rest,deep,pressure,inputType,retreat,zoom,panX,panY,yaw,pitch,region,feature,active,tailGrab,tailMoved,arch,lash,irritation,recoil,
    combed:Math.min(...ringComb),aligned:Math.max(...ringComb),tip:tail[53],padAcross,fromPad,contactZ,contactY:y,wristRoll,wristPitch,buried,
    length:link*53,root:tail[0],connected:tail.slice(1).every((p,i)=>Math.abs(Math.hypot(p.x-tail[i].x,p.y-tail[i].y)-link)<.001),earDrag,force:force.x,long:settings.long,pinch:!!pinch})
   window.locatePart=part=>{
@@ -71,6 +71,16 @@ async function testCat(browser){
  const z=await state()
  assert.ok(z.zoom>2&&z.pinch&&!z.region&&!z.tailGrab&&z.force===0)
  assert.equal(z.yaw,start.yaw);assert.equal(z.pitch,start.pitch)
+ await send('touchEnd')
+ // Shrink from a new midpoint, with one finger starting on the rail.
+ const a={x:360,y:335},b={x:110,y:335}
+ assert.equal(await page.evaluate(({x,y})=>document.elementFromPoint(x,y).closest('#pad')?.id,a),'pad')
+ await send('touchStart',a)
+ await send('touchStart',a,b)
+ await send('touchMove',{x:245,y:335},{x:180,y:335})
+ const small=await state()
+ assert.ok(small.pinch&&small.zoom<1&&!small.fromPad&&!small.region)
+ assert.ok(!small.panX&&!small.panY)
  await send('touchEnd')
  await page.locator('#zoom').click()
  assert.equal((await state()).zoom,1)
@@ -225,6 +235,50 @@ const legacy=await browser.newPage()
 await legacy.goto('http://127.0.0.1:8000/preview/?v=41')
 await legacy.waitForURL('http://127.0.0.1:8000/')
 await legacy.close()
+async function testMobileViewport(){
+ const page=await browser.newPage({viewport:{width:360,height:720},hasTouch:true,isMobile:true})
+ const session=await page.context().newCDPSession(page)
+ const fitScreen=async scale=>page.waitForFunction(scale=>{
+  const v=visualViewport
+  return Math.abs(v.scale-scale)<.01&&['header','nav','#full','#zoom','#pad'].every(selector=>{
+   const r=document.querySelector(selector).getBoundingClientRect()
+   return r.width>0&&r.height>0&&r.left>=v.offsetLeft-1&&r.top>=v.offsetTop-1&&
+    r.right<=v.offsetLeft+v.width+1&&r.bottom<=v.offsetTop+v.height+1
+  })
+ },scale,{timeout:5000})
+ await page.goto('http://127.0.0.1:8000/')
+ await page.locator('#size').evaluate(el=>{el.value=1.16;el.dispatchEvent(new Event('input'))})
+ await page.reload()
+ await page.waitForSelector('#panel[inert]',{state:'attached'})
+ assert.equal(await page.locator('#zoom span').textContent(),'116%')
+ await session.send('Emulation.setPageScaleFactor',{pageScaleFactor:2.5})
+ await fitScreen(2.5)
+ await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')))
+ await fitScreen(2.5)
+ // CDP accepts coordinates in visual viewport pixels for touch events.
+ const t=await page.locator('#zoom').evaluate(el=>{
+  const r=el.getBoundingClientRect(),v=visualViewport
+  return {x:(r.left+r.width/2-v.offsetLeft)*v.scale,y:(r.top+r.height/2-v.offsetTop)*v.scale}
+ })
+ await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[t]})
+ await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+ await page.waitForFunction(()=>document.querySelector('#zoom span').textContent==='100%',null,{timeout:4000})
+ await page.reload()
+ await fitScreen(await page.evaluate(()=>visualViewport.scale))
+ assert.equal(await page.locator('#size').inputValue(),'1')
+ await session.send('Emulation.setPageScaleFactor',{pageScaleFactor:1})
+ await fitScreen(1)
+ if(await page.evaluate(()=>document.fullscreenEnabled)){
+  for(const active of [true,false]){
+   await page.locator('header #full').click()
+   await page.waitForFunction(active=>!!document.fullscreenElement===active&&document.querySelector('#full').getAttribute('aria-pressed')===String(active),active,{timeout:5000})
+   await fitScreen(1)
+  }
+ }
+ await page.close()
+ console.log('Mobile viewport, recovery and toolbar checks passed')
+}
+await testMobileViewport()
 await testCat(browser)
 
 for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390,844,true],['landscape',844,390,true],['small-mobile',320,640,true],['compact',355,579,true]]){
@@ -243,6 +297,8 @@ for(const [name,width,height,touch] of [['desktop',1440,900,false],['mobile',390
  const scene=()=>page.evaluate(()=>readCat())
  const floor=()=>page.evaluate(()=>window.floorMatrix.toString())
  const checkLayout=async()=>{
+  const full=await page.locator('header #full').boundingBox()
+  assert.ok(full&&full.x>0&&full.x+full.width<=width&&full.y>=0&&full.y+full.height<=height)
   const s=await scene()
   const len=s.yaw?s.lower-s.upper:s.right-s.left
   assert.ok(s.scale*950<=len+2,JSON.stringify(s))
